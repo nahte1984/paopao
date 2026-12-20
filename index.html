@@ -125,18 +125,18 @@ const CFG = {
   sa:      {g: 'Lens', label: 'Sph. aberr', min: -0.8, max: 0.8, step: 0.01,  v: 0.3},
   chroma:  {g: 'Lens', label: 'LoCA',      min: 0,    max: 0.15, step: 0.005, v: 0.025},
   white:   {g: 'Lens', label: 'Highlights', min: 1,   max: 40,   step: 0.5,   v: 10,   fmt: v => '×' + v.toFixed(1)},
-  vig:     {g: 'Lens', label: 'Vignette',  min: 0,    max: 1,    step: 0.01,  v: 1.0},
+  vig:     {g: 'Lens', label: 'Vignette',  min: 0,    max: 1,    step: 0.01,  v: 1},
   samples: {g: 'Lens', label: 'Samples',   min: 16,   max: 192,  step: 8,     v: 96,   fmt: v => String(v)},
-  size:    {g: 'Bubble', label: 'Size',    min: 0.4,  max: 1.4,  step: 0.01,  v: 1.0,  fmt: v => v.toFixed(2) + '×'},
-  thick:   {g: 'Bubble', label: 'Film',    min: 0.4,  max: 4,    step: 0.01,  v: 2.0,  fmt: v => v.toFixed(2) + '×'},
-  flow:    {g: 'Bubble', label: 'Swirl',   min: 0,    max: 3,    step: 0.01,  v: 1.0},
+  size:    {g: 'Bubble', label: 'Size',    min: 0.4,  max: 1.4,  step: 0.01,  v: 1,  fmt: v => v.toFixed(2) + '×'},
+  thick:   {g: 'Bubble', label: 'Film',    min: 0.4,  max: 4,    step: 0.01,  v: 0.5,  fmt: v => v.toFixed(2) + '×'},
+  flow:    {g: 'Bubble', label: 'Swirl',   min: 0,    max: 3,    step: 0.01,  v: 1.45},
   life:    {g: 'Bubble', label: 'Lifetime', min: 3,   max: 60,   step: 0.5,   v: 24,   fmt: v => v.toFixed(1) + 's'},
-  center:  {g: 'Bubble', label: 'Center',  min: 0,    max: 5,    step: 0.01,  v: 0.65},   // 反射率倍率：正面
-  edge:    {g: 'Bubble', label: 'Edge',    min: 0,    max: 5,    step: 0.01,  v: 1.2},   // 反射率倍率：邊緣
-  vivid:   {g: 'Bubble', label: 'Vivid',   min: 0.5,  max: 3,    step: 0.01,  v: 1.7},   // 干涉色飽和度
-  cool:    {g: 'Bubble', label: 'Cool',    min: 4000, max: 40000, step: 100,  v: 25000, fmt: v => Math.round(v) + 'K'}, // 照在膜上的光的色溫
-  light:   {g: 'Bubble', label: 'Sky',     min: 0,    max: 3,    step: 0.01,  v: 0.5},    // 虛擬天空的亮度
-  behind:  {g: 'Bubble', label: 'Behind',  min: 0,    max: 3,    step: 0.01,  v: 1.5},  // 相機背後（鏡頭看不到）的亮度
+  center:  {g: 'Bubble', label: 'Center',  min: 0,    max: 5,    step: 0.01,  v: 0.9},   // 反射率倍率：正面
+  edge:    {g: 'Bubble', label: 'Edge',    min: 0,    max: 8,    step: 0.01,  v: 5},   // 反射率倍率：邊緣
+  vivid:   {g: 'Bubble', label: 'Vivid',   min: 0.5,  max: 3,    step: 0.01,  v: 2.1},   // 干涉色飽和度
+  cool:    {g: 'Bubble', label: 'Cool',    min: 4000, max: 60000, step: 100,  v: 40000, fmt: v => Math.round(v) + 'K'}, // 照在膜上的光的色溫
+  light:   {g: 'Bubble', label: 'Sky',     min: 0,    max: 3,    step: 0.01,  v: 0.55},    // 虛擬天空的亮度
+  behind:  {g: 'Bubble', label: 'Behind',  min: 0,    max: 3,    step: 0.01,  v: 1},  // 相機背後（鏡頭看不到）的亮度
   trig:    {g: 'Breath', label: 'Trigger', min: 4,    max: 30,   step: 0.5,   v: 12,   fmt: v => v.toFixed(1) + 'dB'},
   range:   {g: 'Breath', label: 'Range',   min: 10,   max: 50,   step: 0.5,   v: 28,   fmt: v => v.toFixed(0) + 'dB'},
 };
