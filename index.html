@@ -773,18 +773,20 @@ function updateBlow(dt, s) {
 function popMist(b, ang, rimSpeed, n) {
   const h = b.pop.dir, e1 = norm(cross(h, Math.abs(h[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0])), e2 = cross(h, e1);
   const over = drops.length + n - MAXP; if (over > 0) drops.splice(0, Math.min(over, drops.length));
+  // 小泡泡（半徑 < 0.7）的水霧：顆粒大小與噴出速度都是大泡泡尺度的 2/3（飛散範圍 ≈ 速度 / 阻力，也跟著變 2/3）
+  const ks = lerp(2 / 3, 1, smooth(0.7, 1.0, b.r));
   for (let k = 0; k < n; k++) {
     // 洞緣的液環因 Rayleigh–Plateau 不穩定斷成水滴，沿著洞緣收縮的方向飛出去
     const ph = rand() * Math.PI * 2, a = ang - rand() * 0.1;
     const ca = Math.cos(a), sa = Math.sin(a), cp = Math.cos(ph), sp = Math.sin(ph);
     const out = [0, 1, 2].map(i => ca * h[i] + sa * (cp * e1[i] + sp * e2[i]));
     const tan = [0, 1, 2].map(i => -sa * h[i] + ca * (cp * e1[i] + sp * e2[i]));
-    const big = rand() < 0.05, v = rimSpeed * lerp(0.1, 0.5, rand()), vo = rimSpeed * lerp(-0.05, 0.2, rand());
-    const j = () => (rand() + rand() + rand() - 1.5) * 0.12 * rimSpeed;
+    const big = rand() < 0.05, v = ks * rimSpeed * lerp(0.1, 0.5, rand()), vo = ks * rimSpeed * lerp(-0.05, 0.2, rand());
+    const j = () => (rand() + rand() + rand() - 1.5) * 0.12 * ks * rimSpeed;
     drops.push({x: b.x + out[0] * b.r, y: b.y + out[1] * b.r, z: b.z + out[2] * b.r,
       vx: tan[0] * v + out[0] * vo + j() + b.vx, vy: tan[1] * v + out[1] * vo + j() + b.vy, vz: tan[2] * v + out[2] * vo + j() + b.vz,
       life: lerp(0.35, 0.9, rand()) * (big ? 1.3 : 1), age: 0, a: big ? lerp(0.7, 1, rand()) : lerp(0.4, 0.9, rand()),
-      s: Math.max(b.r, 1.0) * (big ? lerp(0.03, 0.05, rand()) : lerp(0.01, 0.024, rand())), drag: big ? 3 : lerp(4, 7, rand())});   // 水滴大小不跟著泡泡縮：小泡泡破掉也看得到
+      s: ks * Math.max(b.r, 1.0) * (big ? lerp(0.03, 0.05, rand()) : lerp(0.01, 0.024, rand())), drag: big ? 3 : lerp(4, 7, rand())});   // 水滴大小不跟著泡泡縮：小泡泡破掉也看得到
   }
 }
 
