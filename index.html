@@ -124,6 +124,8 @@ const CFG = {
   edge:    {g: 'Bubble', label: 'Edge',    min: 0,    max: 8,    step: 0.01,  v: 5},   // 反射率倍率：邊緣
   vivid:   {g: 'Bubble', label: 'Vivid',   min: 0.5,  max: 3,    step: 0.01,  v: 2.1},   // 干涉色飽和度
   cool:    {g: 'Bubble', label: 'Cool',    min: 4000, max: 60000, step: 100,  v: 40000, fmt: v => Math.round(v) + 'K'}, // 照在膜上的光的色溫
+  depth:   {g: 'Bubble', label: 'BG depth', min: 1, max: 20, step: 0.1, v: 1.5, fmt: v => v.toFixed(1) + '×'},   // 背景離鏡頭的距離 = 泡泡距離的幾倍（3m ÷ 0.45m）
+  ior:     {g: 'Bubble', label: 'Refraction', min: 1, max: 1.33, step: 0.005, v: 1.05, fmt: v => 'n=' + v.toFixed(3)},   // 泡泡裡面的折射率（1.00 = 真的肥皂泡，不變形）
   light:   {g: 'Bubble', label: 'Sky',     min: 0,    max: 3,    step: 0.01,  v: 0.55},    // 虛擬天空的亮度
   behind:  {g: 'Bubble', label: 'Behind',  min: 0,    max: 3,    step: 0.01,  v: 1},  // 相機背後（鏡頭看不到）的亮度
   trig:    {g: 'Breath', label: 'Trigger', min: 4,    max: 30,   step: 0.5,   v: 12,   fmt: v => v.toFixed(1) + 'dB'},
@@ -187,7 +189,7 @@ ${COMMON}
 uniform vec2 uRes, uTan, uCamPx, uCamTan;
 uniform vec4 uMap;           // 螢幕 uv → 相機 uv（填滿裁切）
 uniform float uBgCam;        // 1：背景是相機畫面；0：開場的背景貼圖
-uniform float uCamZ, uMirror, uMaxLod, uTime, uThick, uFlow, uCenter, uEdge, uBehind, uVivid, uLight;
+uniform float uCamZ, uMirror, uMaxLod, uTime, uThick, uFlow, uCenter, uEdge, uBehind, uVivid, uLight, uIor, uBgZ;   // uBgZ：背景平面的深度
 uniform sampler2D uBg, uCam, uBub;
 uniform int uN;
 uniform float uLambda[${NL}];
@@ -351,7 +353,12 @@ vec2 holeMask(vec3 d, Bub b, float h){
   return vec2(step(0.0, e), step(0.0, e) * exp(-e * e / (rimW * rimW)));
 }
 
-void shade(vec3 ro, vec3 rd, Bub b, float pxAng, float texAng, vec3 amb, inout vec3 col, inout vec3 tr){
+// ---- 折射：泡泡裡面當成折射率 uIor 的介質（真的肥皂泡 ≈ 1.00，膜太薄、兩面平行，光幾乎不轉彎）----
+//  前膜：空氣 → 內部，Snell：refract(rd, n0, 1/n)；沿著折射後的方向找到後膜；
+//  後膜：內部 → 空氣，refract(dIn, −n1, n)；出來的光走到後方的背景平面（z = uBgZ），再投影回鏡頭取樣
+//  → 中間放大、越靠邊越錯位；背景離泡泡越遠，錯位越大（貼在泡泡後面的字就像放大鏡）。
+//  後膜的位置本來就要找（後膜反射），只是改沿折射方向找，所以幾乎不多花效能。
+void shade(vec3 ro, vec3 rd, Bub b, float pxAng, float texAng, vec3 amb, inout vec3 col, inout vec3 tr, inout vec3 bgDir, inout vec3 bgPos, inout float bgT){
   vec3 o = ro - b.c, q0, q1; float t0, t1;
   if (!hitShape(o, rd, b, 1.0, q0, t0)) return;
   vec3 n0 = normalAt(q0, b);
@@ -366,33 +373,51 @@ void shade(vec3 ro, vec3 rd, Bub b, float pxAng, float texAng, vec3 amb, inout v
   float g0 = mix(uCenter, uEdge, pow(1.0 - c0, 1.5));
   col += tr * (R0 * g0 * E0 + m0.y * (amb * 1.6 + 0.25 * gStudio));
   vec3 T0 = 1.0 - R0;                                          // 能量守恆：沒反射的就穿過去
-  if (hitShape(o, rd, b, -1.0, q1, t1)) {
+  // 破的時候裡面的空氣就散了：折射跟著開口慢慢消失
+  float k = m0.x * (1.0 - smoothstep(0.0, 0.6, b.pang));
+  vec3 dIn = refract(rd, n0, 1.0 / uIor);
+  if (dot(dIn, dIn) < 0.5) dIn = rd;
+  dIn = normalize(mix(rd, dIn, k));
+  vec3 dOut = dIn, pOut = q0;
+  if (hitShape(q0, dIn, b, -1.0, q1, t1)) {
     vec3 n1 = normalAt(q1, b);
-    float c1 = clamp(dot(rd, n1), 0.0, 1.0);
+    float c1 = clamp(dot(dIn, n1), 0.0, 1.0);
     vec3 d1 = normalize(q1);
     float h1 = thickness(d1, b);
     vec2 m1 = holeMask(d1, b, h1);
     vec3 R1 = filmR(h1, c1) * m1.x;
-    vec3 E1 = env(reflect(rd, n1), lod + 0.7);              // 後膜從裡面反射（縮小倒置的第二個像）
+    vec3 E1 = env(reflect(dIn, n1), lod + 0.7);             // 後膜從裡面反射（縮小倒置的第二個像）
     float g1 = mix(uCenter, uEdge, pow(1.0 - c1, 1.5));
     col += tr * T0 * (R1 * g1 * E1 + m1.y * (amb + 0.15 * gStudio));
     tr *= T0 * (1.0 - R1);
+    vec3 r = refract(dIn, -n1, mix(1.0, uIor, k));
+    dOut = dot(r, r) < 0.5 ? dIn : r;                          // 全反射時就沿原方向
+    pOut = q1;
   } else tr *= T0;
+  if (t0 < bgT) { bgT = t0; bgDir = normalize(dOut); bgPos = b.c + pOut; }   // 最前面那顆決定背景從哪裡看過去
 }
-
 void main(){
   vec2 uv = gl_FragCoord.xy / uRes;
   vec3 rd = normalize(vec3((uv * 2.0 - 1.0) * uTan, -1.0));
   vec3 ro = vec3(0.0, 0.0, uCamZ);
-  vec3 bg = expandL(toLin((uBgCam > 0.5 ? texture(uCam, uMap.xy + uv * uMap.zw) : texture(uBg, uv)).rgb));
   vec3 amb = expandL(toLin(textureLod(uCam, vec2(0.5), uMaxLod).rgb));
   gStudio = uLight * mix(1.6, 0.3, smoothstep(0.01, 0.16, dot(amb, vec3(0.2126, 0.7152, 0.0722))));   // 自動曝光：畫面越暗增益越高
   float pxAng = 2.0 * uTan.y / uRes.y, texAng = 2.0 * uCamTan.y / uCamPx.y;
-  vec3 col = vec3(0.0), tr = vec3(1.0);
+  vec3 col = vec3(0.0), tr = vec3(1.0), bgDir = rd, bgPos = ro; float bgT = 1e9;
   for (int i = 0; i < MAXB; i++) {
     if (i >= uN) break;
-    shade(ro, rd, getB(i), pxAng, texAng, amb, col, tr);
+    shade(ro, rd, getB(i), pxAng, texAng, amb, col, tr, bgDir, bgPos, bgT);
   }
+  // 出射光打到背景平面的那一點，投影回鏡頭 → 螢幕 uv；沒經過泡泡時就是原本的 uv
+  vec2 uvd = uv;
+  if (bgT < 1e8) {
+    float tb = (uBgZ - bgPos.z) / min(bgDir.z, -1e-3);
+    vec3 rel = bgPos + bgDir * max(tb, 0.0) - ro;
+    uvd = rel.xy / max(-rel.z, 1e-3) / uTan * 0.5 + 0.5;
+  }
+  vec2 gx = dFdx(uv), gy = dFdy(uv);                         // 取樣的模糊程度跟沒折射時一樣（泡泡邊緣不會糊掉）
+  vec3 bg = expandL(toLin((uBgCam > 0.5 ? textureGrad(uCam, uMap.xy + uvd * uMap.zw, gx * uMap.zw, gy * uMap.zw)
+                                        : textureGrad(uBg, uvd, gx, gy)).rgb));
   vec3 x = toSrgb(compressL(bg * tr + col));
   float nz = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233)) + uTime * 7.0) * 43758.5453);
   o = vec4(x + (nz - 0.5) / 255.0, 1.0);
@@ -447,7 +472,7 @@ function program(vs, fs, names) {
 let PM, PMI, PI;
 try {
   PM = program(VS_FULL, FS_MAIN, ['uKnee', 'uWhite', 'uRes', 'uTan', 'uCamPx', 'uCamTan', 'uCamZ', 'uMirror', 'uMaxLod', 'uTime', 'uThick', 'uFlow',
-    'uCenter', 'uEdge', 'uBehind', 'uVivid', 'uLight', 'uBg', 'uCam', 'uBub', 'uN', 'uLambda', 'uW', 'uMap', 'uBgCam']);
+    'uCenter', 'uEdge', 'uBehind', 'uVivid', 'uLight', 'uIor', 'uBgZ', 'uBg', 'uCam', 'uBub', 'uN', 'uLambda', 'uW', 'uMap', 'uBgCam']);
   PI = program(VS_INK, FS_INK, ['uRes', 'uPt']);
   PMI = program(VS_MIST, FS_MIST, ['uKnee', 'uWhite', 'uRes', 'uTan', 'uCamZ', 'uMaxLod', 'uCam', 'uLight']);
 } catch (e) { console.error(e); fatal('Shader error: ' + e.message); }
@@ -1187,7 +1212,10 @@ function frame(now) {
   gl.uniform1f(u.uTime, S.t);
   gl.uniform1f(u.uThick, CFG.thick.v); gl.uniform1f(u.uFlow, CFG.flow.v);
   gl.uniform1f(u.uCenter, CFG.center.v); gl.uniform1f(u.uEdge, CFG.edge.v); gl.uniform1f(u.uBehind, CFG.behind.v);
-  gl.uniform1f(u.uVivid, CFG.vivid.v); gl.uniform1f(u.uLight, CFG.light.v);
+  gl.uniform1f(u.uVivid, CFG.vivid.v); gl.uniform1f(u.uLight, CFG.light.v); gl.uniform1f(u.uIor, CFG.ior.v);
+  // 背景平面：相機畫面在泡泡後方（深度 × BG depth）；開場的「歕」就貼在泡泡正後方
+  const sb = !srcW && bubbles.find(b => b.state === 'float');
+  gl.uniform1f(u.uBgZ, srcW ? VIEW.camZ - CFG.depth.v * (VIEW.camZ - Z0) : Z0 - 3 * (sb ? sb.r : 0.3));
   gl.uniform1i(u.uN, n);
   gl.uniform4fv(u.uMap, VIEW.map); gl.uniform1f(u.uBgCam, srcW ? 1 : 0);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
