@@ -5,6 +5,15 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="theme-color" content="#000000">
 <title>paopao</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<script>
+  // Chiron GoRound TC（Figma 指定字體）：用 text= 只下載這頁用到的字
+  (() => { const t = '歕pûn sap-bûn pho Blow into the mic at the bottom of your phone to make a huge bubble. Camera Unavailable Use Device Image';
+    const l = document.createElement('link'); l.rel = 'stylesheet';
+    l.href = 'https://fonts.googleapis.com/css2?family=Chiron+GoRound+TC:wght@200;300;900&display=swap&text=' + encodeURIComponent([...new Set(t)].join(''));
+    document.head.appendChild(l); })();
+</script>
 <style>
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 [hidden] { display: none !important; }
@@ -17,27 +26,14 @@ html, body {
 canvas { position: fixed; inset: 0; display: block; width: 100vw; height: 100vh; height: 100dvh; image-rendering: pixelated; }
 #cam { position: fixed; left: 0; top: 0; width: 2px; height: 2px; opacity: 0; pointer-events: none; }
 
-/* ---- 開場 ---- */
-#splash {
-  position: fixed; inset: 0; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 22px;
-  padding: calc(env(safe-area-inset-top, 0px) + 24px) 28px calc(env(safe-area-inset-bottom, 0px) + 24px);
-  background: #000; text-align: center;
-}
-#title {
-  margin: 0; font-size: clamp(64px, 19vw, 132px); line-height: .9; font-weight: 700; letter-spacing: -.05em;
-  background: linear-gradient(90deg, #888, #fff); -webkit-background-clip: text; background-clip: text; color: transparent;
-}
-#sub { margin: -8px 0 0; font-size: 12px; letter-spacing: .18em; text-transform: uppercase; opacity: .6; }
-#how { max-width: 21em; margin: 0; opacity: .78; }
-.btns { display: flex; flex-direction: column; gap: 10px; width: min(100%, 300px); }
-button {
-  font: inherit; font-weight: 700; letter-spacing: .06em; color: #fff; background: transparent; cursor: pointer;
-  border: 1px solid #fff; border-radius: 999px; min-height: 48px; padding: 0 22px; touch-action: manipulation;
-}
-button:active { background: #fff; color: #000; }
-#go { border-color: var(--film, #fff); color: var(--film, #fff); }
-#fail p { margin: 0 0 4px; font-weight: 700; letter-spacing: .04em; }
-#fail small { display: block; opacity: .6; margin-bottom: 8px; }
+/* ---- 開場（Figma layouts-II）：中間的泡泡與「歕」畫在 WebGL 裡，這裡只放下方兩行字 ---- */
+#splash { position: fixed; inset: 0; cursor: pointer; font-family: "Chiron GoRound TC", "PingFang TC", "Noto Sans TC", sans-serif; text-align: center; color: #b7b7b7; }
+#splash p { position: absolute; left: 0; right: 0; margin: 0; white-space: nowrap; }
+#pun { top: calc(50% + 54.5px); font-size: 12px; font-weight: 900; line-height: normal; }
+#how { top: calc(50% + 74.5px); font-size: 9px; font-weight: 300; line-height: 10px; }
+#failA { top: calc(50% + 55.5px); font-size: 12px; font-weight: 900; line-height: normal; }
+#failB { top: calc(50% + 76.5px); font-size: 20px; font-weight: 300; line-height: normal; text-decoration: underline; text-underline-offset: 3px; }
+#splash.leaving #pun, #splash.leaving #how { opacity: 0; transition: opacity .35s; }
 
 /* ---- 提示 ---- */
 #hint {
@@ -70,19 +66,11 @@ button:active { background: #fff; color: #000; }
 <video id="cam" playsinline muted autoplay></video>
 
 <div id="splash">
-  <h1 id="title">paopao</h1>
-  <p id="sub">Rear camera · Breath</p>
-  <p id="how">對著手機下方的麥克風吹氣。輕輕吹，長出一顆大泡泡；用力吹，飛出一串小泡泡。點泡泡讓它破，搖手機全部破。</p>
-  <div class="btns" id="startBtns">
-    <button id="go">START</button>
-  </div>
-  <div class="btns" id="fail" hidden>
-    <p>Camera Unavailable</p>
-    <small id="failWhy"></small>
-    <button id="retry">Retry</button>
-    <button id="useImg">Use Device Image</button>
-    <input id="file" type="file" accept="image/*" hidden>
-  </div>
+  <p id="pun">pûn sap-bûn pho</p>
+  <p id="how">Blow into the mic at the bottom of your phone<br>to make a huge bubble.</p>
+  <p id="failA" hidden>Camera Unavailable</p>
+  <p id="failB" hidden>Use Device Image</p>
+  <input id="file" type="file" accept="image/*" hidden>
 </div>
 <div id="hint"></div>
 <div id="panel" hidden></div>
@@ -98,6 +86,8 @@ button:active { background: #fff; color: #000; }
      Airy 薄膜干涉（16 個波長 → CIE 1931 → sRGB）、重力排液的膜厚場、
      反射直接查相機畫面（凸面鏡的虛像在泡泡附近，所以反射是清楚的）、
      穿透光 = 背景 ×（1 − 反射率），破裂用 Taylor–Culick 收縮速度。
+   ・虛擬攝影棚燈：相機全暗時泡泡也看得到（像手機自動曝光把增益拉高）
+   ・所有泡泡在同一個深度平面上，用圓形約束互相推開 → 畫面上不重疊；吹嘴上長大的那顆把舊的擠出畫面
    ===================================================================================== */
 
 const Q = new URLSearchParams(location.search);
@@ -125,7 +115,7 @@ function rand() {               // mulberry32
 
 /* ---------------- 可調參數（T 鍵叫出面板；?fnum=2 之類可從網址設初始值） ---------------- */
 const CFG = {
-  lens:    {g: 'Lens', label: 'Focal',     min: 13,   max: 85,   step: 1,     v: 26,   fmt: v => v + 'mm'},   // 等效焦距：決定視角，也進 CoC 公式
+  lens:    {g: 'Lens', label: 'Focal',     min: 13,   max: 85,   step: 1,     v: 50,   fmt: v => v + 'mm'},   // 等效焦距：決定視角，也進 CoC 公式
   fnum:    {g: 'Lens', label: 'Aperture',  min: 1.2,  max: 16,   step: 0.1,   v: 2.8,  fmt: v => 'f/' + v.toFixed(1)},
   focus:   {g: 'Lens', label: 'Focus',     min: 0.15, max: 2,    step: 0.01,  v: 0.45, fmt: v => v.toFixed(2) + 'm'}, // 對焦在泡泡上
   scene:   {g: 'Lens', label: 'Scene',     min: 0.5,  max: 20,   step: 0.1,   v: 3,    fmt: v => v.toFixed(1) + 'm'}, // 背景距離（手機鏡頭沒有深度，假設成一個平面）
@@ -135,15 +125,18 @@ const CFG = {
   sa:      {g: 'Lens', label: 'Sph. aberr', min: -0.8, max: 0.8, step: 0.01,  v: 0.3},
   chroma:  {g: 'Lens', label: 'LoCA',      min: 0,    max: 0.15, step: 0.005, v: 0.025},
   white:   {g: 'Lens', label: 'Highlights', min: 1,   max: 40,   step: 0.5,   v: 10,   fmt: v => '×' + v.toFixed(1)},
-  vig:     {g: 'Lens', label: 'Vignette',  min: 0,    max: 1,    step: 0.01,  v: 0.5},
+  vig:     {g: 'Lens', label: 'Vignette',  min: 0,    max: 1,    step: 0.01,  v: 1.0},
   samples: {g: 'Lens', label: 'Samples',   min: 16,   max: 192,  step: 8,     v: 96,   fmt: v => String(v)},
   size:    {g: 'Bubble', label: 'Size',    min: 0.4,  max: 1.4,  step: 0.01,  v: 1.0,  fmt: v => v.toFixed(2) + '×'},
-  thick:   {g: 'Bubble', label: 'Film',    min: 0.4,  max: 2.5,  step: 0.01,  v: 1.0,  fmt: v => v.toFixed(2) + '×'},
+  thick:   {g: 'Bubble', label: 'Film',    min: 0.4,  max: 4,    step: 0.01,  v: 2.0,  fmt: v => v.toFixed(2) + '×'},
   flow:    {g: 'Bubble', label: 'Swirl',   min: 0,    max: 3,    step: 0.01,  v: 1.0},
-  life:    {g: 'Bubble', label: 'Lifetime', min: 3,   max: 40,   step: 0.5,   v: 12,   fmt: v => v.toFixed(1) + 's'},
-  center:  {g: 'Bubble', label: 'Center',  min: 0,    max: 4,    step: 0.01,  v: 1.3},   // 反射率倍率：正面
-  edge:    {g: 'Bubble', label: 'Edge',    min: 0,    max: 4,    step: 0.01,  v: 1.8},   // 反射率倍率：邊緣
-  behind:  {g: 'Bubble', label: 'Behind',  min: 0,    max: 1.5,  step: 0.01,  v: 0.55},  // 相機背後（鏡頭看不到）的亮度
+  life:    {g: 'Bubble', label: 'Lifetime', min: 3,   max: 60,   step: 0.5,   v: 24,   fmt: v => v.toFixed(1) + 's'},
+  center:  {g: 'Bubble', label: 'Center',  min: 0,    max: 5,    step: 0.01,  v: 0.65},   // 反射率倍率：正面
+  edge:    {g: 'Bubble', label: 'Edge',    min: 0,    max: 5,    step: 0.01,  v: 1.2},   // 反射率倍率：邊緣
+  vivid:   {g: 'Bubble', label: 'Vivid',   min: 0.5,  max: 3,    step: 0.01,  v: 1.7},   // 干涉色飽和度
+  cool:    {g: 'Bubble', label: 'Cool',    min: 4000, max: 40000, step: 100,  v: 25000, fmt: v => Math.round(v) + 'K'}, // 照在膜上的光的色溫
+  light:   {g: 'Bubble', label: 'Sky',     min: 0,    max: 3,    step: 0.01,  v: 0.5},    // 虛擬天空的亮度
+  behind:  {g: 'Bubble', label: 'Behind',  min: 0,    max: 3,    step: 0.01,  v: 1.5},  // 相機背後（鏡頭看不到）的亮度
   trig:    {g: 'Breath', label: 'Trigger', min: 4,    max: 30,   step: 0.5,   v: 12,   fmt: v => v.toFixed(1) + 'dB'},
   range:   {g: 'Breath', label: 'Range',   min: 10,   max: 50,   step: 0.5,   v: 28,   fmt: v => v.toFixed(0) + 'dB'},
 };
@@ -151,8 +144,7 @@ for (const [k, o] of Object.entries(CFG)) { const x = parseFloat(Q.get(k)); if (
 
 if (!gl) fatal('WebGL2 is not available on this browser.');
 function fatal(msg) {
-  $('startBtns').hidden = true; $('fail').hidden = false; $('failWhy').textContent = msg;
-  $('fail').querySelector('p').textContent = 'Cannot Start'; $('retry').hidden = true; $('useImg').hidden = true;
+  $('pun').hidden = $('how').hidden = true; $('failA').hidden = false; $('failA').textContent = msg;
   throw new Error(msg);
 }
 
@@ -171,19 +163,6 @@ const NL = 16, LAMBDA = [], WRGB = [];
   }
   for (let i = 0; i < NL; i++) for (let c = 0; c < 3; c++) WRGB[i * 3 + c] /= sum[c];   // 等能白光 → (1,1,1)
 }
-// 同一套 Airy 公式（正面入射），給開場標題用：標題顏色 = 膜慢慢變薄時的干涉色
-function filmRGB(h) {
-  const n = 1.34, r = (1 - n) / (1 + n), r2 = r * r, out = [0, 0, 0];
-  for (let i = 0; i < NL; i++) {
-    const d = 4 * Math.PI * n * h / LAMBDA[i], dl = 300 / NL;
-    const c = Math.cos(d) * Math.exp(-0.5 * (d * dl / LAMBDA[i]) ** 2);
-    const R = 2 * r2 * (1 - c) / (1 + r2 * r2 - 2 * r2 * c);
-    for (let k = 0; k < 3; k++) out[k] += WRGB[i * 3 + k] * R;
-  }
-  const s = v => { v = clamp01(v * 9.5); return Math.round(255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055)); };
-  return `rgb(${s(out[0])},${s(out[1])},${s(out[2])})`;
-}
-
 /* ================================== 著色器 ================================== */
 const MAXB = 48, MAXP = 4000, BTX = 6;   // BTX：每顆泡泡在資料貼圖裡佔幾個 texel
 
@@ -293,7 +272,7 @@ out vec4 o;
 ${COMMON}
 #define MAXB ${MAXB}
 uniform vec2 uRes, uTan, uCamPx, uCamTan;
-uniform float uCamZ, uMirror, uMaxLod, uTime, uThick, uFlow, uCenter, uEdge, uBehind;
+uniform float uCamZ, uMirror, uMaxLod, uTime, uThick, uFlow, uCenter, uEdge, uBehind, uVivid, uLight;
 uniform sampler2D uBg, uCam, uBub;
 uniform int uN;
 uniform float uLambda[${NL}];
@@ -363,11 +342,14 @@ bool hitShape(vec3 o, vec3 rd, Bub b, float side, out vec3 q, out float t){
 }
 
 // ---- 膜厚（nm）：原因而不是顏色 ----
-//  ・重力排液（Mysels）：h ∝ √(離頂端的距離)；整體隨年齡變薄 h ∝ (1 + age/τ)^(-1/2)（thin 由 JS 算）
-//  ・不同高度轉速不同（差速旋轉）+ 域扭曲 → 往下流的漩渦色帶
-//  ・邊緣再生：薄膜羽流從底部往上竄
+//  ・重力排液（Mysels）：h(s) = h頂 + (h底 − h頂)·√s，s = 離頂端的距離（0 頂、1 底）
+//    480nm（青）→ 620nm（第三級的紫）→ 680nm：斜看時有效膜厚縮成 ~2/3（cosθt），邊緣掃過 420–460nm 的藍、青
+//    → 從正面到邊緣幾乎都落在藍、紫、青這幾段干涉色（冷色）
+//  ・排液主要發生在上半部：頂端隨年齡變薄 h ∝ (1 + t/τ)^(−1/2)（thin 由 JS 算），往下影響遞減 e^(−5s)
+//  ・不同高度轉速不同（差速旋轉）+ 域扭曲 → 漩渦色帶；邊緣再生的薄羽流從底部往上竄
 //  ・老泡泡頂端出現黑膜（< 30nm 幾乎不反射）
-float hProfile(float s, float thin){ return thin * (500.0 + 1900.0 * sqrt(s)) * uThick; }
+float hProfile(float s){ return (480.0 + 200.0 * sqrt(s)) * uThick; }
+float drain(float s, float thin){ return 1.0 - (1.0 - thin) * exp(-5.0 * s); }
 float thickness(vec3 d, Bub b){
   float t = uTime * uFlow + b.seed * 41.0;
   float s = 0.5 * (1.0 - d.y);
@@ -379,16 +361,16 @@ float thickness(vec3 d, Bub b){
                 snoise(q * 0.9 + vec3(8.3, 3.1 + 0.09 * t, 5.9)));
   vec3 r = q * 1.1 + 0.95 * w + vec3(0.0, 0.25 * t, 0.0);
   float n = 0.75 * snoise(r) + 0.25 * snoise(r * 2.3 + 3.7);
-  float sw = s + 0.07 * n;                                   // 色帶被流動扭曲
-  float h = hProfile(clamp(sw, 0.0, 1.0), b.thin) * (1.0 + 0.06 * n);
+  float sw = clamp(s + 0.12 * n, 0.0, 1.0);                  // 色帶被流動扭曲
+  float h = hProfile(sw) * drain(sw, b.thin) * (1.0 + 0.11 * n);
   float plume = smoothstep(0.5, 0.95, snoise(vec3(q.x * 6.0, q.y * 1.3 - 0.55 * t, q.z * 6.0)));
-  h *= 1.0 - 0.22 * plume * smoothstep(0.35, 0.95, s);
+  h *= 1.0 - 0.16 * plume * smoothstep(0.35, 0.95, s);
   float old = smoothstep(0.32, 0.2, b.thin);                 // 越老越容易出現黑膜
   float spots = smoothstep(0.35, 0.75, snoise(q * 3.4 + vec3(0.0, 0.2 * t, 0.0)));
-  h = mix(h, 12.0, old * spots * smoothstep(0.35, 0.0, s));
+  h = mix(h, 12.0, old * spots * smoothstep(0.3, 0.0, s));
   return max(h, 4.0);
 }
-float meanH(Bub b){ return hProfile(4.0 / 9.0, b.thin); }    // 球面上 s 均勻分布 → √s 平均 2/3
+float meanH(Bub b){ return hProfile(4.0 / 9.0) * drain(0.33, b.thin); }    // 球面上 s 均勻分布
 
 // ---- Airy 薄膜干涉：空氣|肥皂水(n=1.34)|空氣，兩個介面反射係數 r 與 −r；s、p 偏振平均 ----
 //  每個取樣波長代表 300/16 nm 寬的一段光譜：cos δ 在這段頻寬上平均 → 乘上 exp(−½(δΔλ/λ)²)，膜越厚干涉越淡
@@ -407,7 +389,8 @@ vec3 filmR(float h, float ci){
     float Rp = 2.0 * rp2 * (1.0 - c) / (1.0 + rp2 * rp2 - 2.0 * rp2 * c);
     acc += uW[i] * 0.5 * (Rs + Rp);
   }
-  return clamp(acc, 0.0, 1.0);
+  float Y = dot(acc, vec3(0.2126, 0.7152, 0.0722));
+  return clamp(mix(vec3(Y), acc, uVivid), 0.0, 1.0);           // Vivid：干涉色飽和度（亮度不變）
 }
 
 // ---- 環境 = 相機畫面 ----
@@ -422,6 +405,26 @@ vec3 camEnv(vec3 d, float lod){
   float l = min(lod + 1.5 * length(over) + 2.0 * bw, uMaxLod);
   return expandL(toLin(textureLod(uCam, uv, l).rgb)) * mix(1.0, uBehind, bw);
 }
+
+// ---- 虛擬天空（相機座標：+y 上，+z 是相機背後、看手機的人那一側）----
+//  泡泡最有彩虹感的時候，是映著明亮的天空：外膜映出正立的天空和樹影，內膜映出倒立的一份，
+//  中間隔著一條暗的地平線（參考照片 shutterstock_1718413006 的樣子）。
+//  ・天空：越往天頂越亮的冷白光
+//  ・地平線上的樹冠剪影：高度隨方位角起伏（幾個正弦相加），靠近樹梢的地方葉縫透光（noise）
+//  ・地面：很暗
+//  相機畫面變暗時加強：手機的自動曝光會把增益拉高，虛擬天空在畫面上就跟著變亮
+vec3 studio(vec3 d){
+  float y = d.y, az = atan(d.x, -d.z);
+  float tree = 0.2 + 0.08 * sin(az * 3.0 + 1.0) + 0.05 * sin(az * 7.0 + 2.0) + 0.03 * sin(az * 17.0 + 0.3) + 0.015 * sin(az * 37.0 + 0.5);
+  float leaves = snoise(d * 6.0) * 0.55 + snoise(d * 13.0) * 0.3;
+  float canopy = tree + 0.14 * smoothstep(-0.2, 0.6, leaves);           // 樹梢一帶有葉縫
+  float open = smoothstep(canopy - 0.025, canopy + 0.025, y);
+  vec3 sky = vec3(0.78, 0.88, 1.0) * (0.5 + 1.0 * pow(clamp(y, 0.0, 1.0), 0.6));
+  vec3 ground = vec3(0.035, 0.045, 0.04) * (1.0 + 0.5 * smoothstep(-0.6, 0.0, y));
+  return mix(ground, sky, open);
+}
+float gStudio;
+vec3 env(vec3 d, float lod){ return camEnv(d, lod) + gStudio * studio(d); }
 
 // ---- 破裂：Taylor–Culick，洞緣收縮速度 v = √(2σ/(ρh))，膜越薄收得越快 → 洞緣跟著膜厚變得不規則
 //  回傳 (膜還在嗎, 洞緣積液)
@@ -444,9 +447,9 @@ void shade(vec3 ro, vec3 rd, Bub b, float pxAng, float texAng, vec3 amb, inout v
   vec3 R0 = filmR(h0, c0) * m0.x;
   // 凸面鏡：一個像素在表面上的範圍 → 反射方向的張角 2·dist·pxAng/(r·cos) → 用來選 mip
   float lod = log2(max(2.0 * t0 * pxAng / (b.r * max(c0, 0.08)) / texAng, 1.0));
-  vec3 E0 = camEnv(reflect(rd, n0), lod);
+  vec3 E0 = env(reflect(rd, n0), lod);
   float g0 = mix(uCenter, uEdge, pow(1.0 - c0, 1.5));
-  col += tr * (R0 * g0 * E0 + m0.y * amb * 1.6);
+  col += tr * (R0 * g0 * E0 + m0.y * (amb * 1.6 + 0.25 * gStudio));
   vec3 T0 = 1.0 - R0;                                          // 能量守恆：沒反射的就穿過去
   if (hitShape(o, rd, b, -1.0, q1, t1)) {
     vec3 n1 = normalAt(q1, b);
@@ -455,9 +458,9 @@ void shade(vec3 ro, vec3 rd, Bub b, float pxAng, float texAng, vec3 amb, inout v
     float h1 = thickness(d1, b);
     vec2 m1 = holeMask(d1, b, h1);
     vec3 R1 = filmR(h1, c1) * m1.x;
-    vec3 E1 = camEnv(reflect(rd, n1), lod + 0.7);              // 後膜從裡面反射（縮小倒置的第二個像）
+    vec3 E1 = env(reflect(rd, n1), lod + 0.7);              // 後膜從裡面反射（縮小倒置的第二個像）
     float g1 = mix(uCenter, uEdge, pow(1.0 - c1, 1.5));
-    col += tr * T0 * (R1 * g1 * E1 + m1.y * amb * 1.0);
+    col += tr * T0 * (R1 * g1 * E1 + m1.y * (amb + 0.15 * gStudio));
     tr *= T0 * (1.0 - R1);
   } else tr *= T0;
 }
@@ -468,6 +471,7 @@ void main(){
   vec3 ro = vec3(0.0, 0.0, uCamZ);
   vec3 bg = expandL(toLin(texture(uBg, uv).rgb));
   vec3 amb = expandL(toLin(textureLod(uCam, vec2(0.5), uMaxLod).rgb));
+  gStudio = uLight * mix(1.6, 0.3, smoothstep(0.01, 0.16, dot(amb, vec3(0.2126, 0.7152, 0.0722))));   // 自動曝光：畫面越暗增益越高
   float pxAng = 2.0 * uTan.y / uRes.y, texAng = 2.0 * uCamTan.y / uCamPx.y;
   vec3 col = vec3(0.0), tr = vec3(1.0);
   for (int i = 0; i < MAXB; i++) {
@@ -479,11 +483,22 @@ void main(){
   o = vec4(x + (nz - 0.5) / 255.0, 1.0);
 }`;
 
+/* ---- 4. 「歕」散開的墨粒：螢幕像素座標的點（方形、硬邊） ---- */
+const VS_INK = `#version 300 es
+in vec3 aG;                 // x, y（CSS px，y 向下）, 亮度
+uniform vec2 uRes; uniform float uPt;
+out float vA;
+void main(){ gl_Position = vec4(aG.x / uRes.x * 2.0 - 1.0, 1.0 - aG.y / uRes.y * 2.0, 0.0, 1.0); gl_PointSize = uPt; vA = aG.z; }`;   // aG 是 CSS px
+const FS_INK = `#version 300 es
+precision mediump float;
+in float vA; out vec4 o;
+void main(){ o = vec4(vec3(vA), 1.0); }`;
+
 /* ---- 3. 破裂的水霧：一顆一顆點（硬邊） ---- */
 const VS_MIST = `#version 300 es
 ${COMMON}
 in vec4 aP; in float aS;
-uniform vec2 uRes, uTan; uniform float uCamZ, uMaxLod;
+uniform vec2 uRes, uTan; uniform float uCamZ, uMaxLod, uLight;
 uniform sampler2D uCam;
 out vec3 vC;
 void main(){
@@ -494,7 +509,7 @@ void main(){
   float px = aS / d / (2.0 * uTan.y) * uRes.y;
   gl_PointSize = clamp(px, 1.0, 14.0);
   vec3 amb = expandL(toLin(textureLod(uCam, vec2(0.5), uMaxLod).rgb));
-  vC = toSrgb(compressL(amb * 1.8 + 0.02)) * aP.w * min(1.0, px * px);   // 小於 1px 的水滴用變暗代替變小
+  vC = toSrgb(compressL(amb * 1.8 + 0.3 * uLight + 0.02)) * aP.w * min(1.0, px * px);   // 小於 1px 的水滴用變暗代替變小
 }`;
 const FS_MIST = `#version 300 es
 precision mediump float;
@@ -514,13 +529,14 @@ function program(vs, fs, names) {
   const u = {}; for (const n of names) u[n] = gl.getUniformLocation(p, n);
   return {p, u};
 }
-let PB, PM, PMI, PP;
+let PB, PM, PMI, PP, PI;
 try {
   PP = program(VS_FULL, FS_PRE, ['uKnee', 'uWhite', 'uCam', 'uK', 'uLog']);
   PB = program(VS_FULL, FS_BLUR, ['uKnee', 'uWhite', 'uCam', 'uPre', 'uPreScale', 'uPreMode', 'uCamPx', 'uBufPx', 'uMap', 'uR', 'uChan', 'uBlades', 'uRound', 'uRot', 'uCat', 'uSA', 'uVig', 'uN']);
   PM = program(VS_FULL, FS_MAIN, ['uKnee', 'uWhite', 'uRes', 'uTan', 'uCamPx', 'uCamTan', 'uCamZ', 'uMirror', 'uMaxLod', 'uTime', 'uThick', 'uFlow',
-    'uCenter', 'uEdge', 'uBehind', 'uBg', 'uCam', 'uBub', 'uN', 'uLambda', 'uW']);
-  PMI = program(VS_MIST, FS_MIST, ['uKnee', 'uWhite', 'uRes', 'uTan', 'uCamZ', 'uMaxLod', 'uCam']);
+    'uCenter', 'uEdge', 'uBehind', 'uVivid', 'uLight', 'uBg', 'uCam', 'uBub', 'uN', 'uLambda', 'uW']);
+  PI = program(VS_INK, FS_INK, ['uRes', 'uPt']);
+  PMI = program(VS_MIST, FS_MIST, ['uKnee', 'uWhite', 'uRes', 'uTan', 'uCamZ', 'uMaxLod', 'uCam', 'uLight']);
 } catch (e) { console.error(e); fatal('Shader error: ' + e.message); }
 window.__shaderOK = true;
 
@@ -540,6 +556,15 @@ gl.bufferData(gl.ARRAY_BUFFER, MAXP * 5 * 4, gl.DYNAMIC_DRAW);
   gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 4, gl.FLOAT, false, 20, 0);
   gl.enableVertexAttribArray(s); gl.vertexAttribPointer(s, 1, gl.FLOAT, false, 20, 16); }
 const mistData = new Float32Array(MAXP * 5);
+// 墨粒
+const INKMAX = 20000;
+const vaoInk = gl.createVertexArray();
+gl.bindVertexArray(vaoInk);
+const inkBuf = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, inkBuf);
+gl.bufferData(gl.ARRAY_BUFFER, INKMAX * 3 * 4, gl.DYNAMIC_DRAW);
+{ const a = gl.getAttribLocation(PI.p, 'aG'); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 3, gl.FLOAT, false, 12, 0); }
+const inkData = new Float32Array(INKMAX * 3);
 gl.bindVertexArray(null);
 
 // 相機貼圖（有 mipmap，給反射用；摺回用鏡像重複）
@@ -593,7 +618,20 @@ const bubData = new Float32Array(BTX * MAXB * 4);
 
 gl.useProgram(PM.p);
 gl.uniform1fv(PM.u.uLambda, new Float32Array(LAMBDA));
-gl.uniform3fv(PM.u.uW, new Float32Array(WRGB));
+// Cool：照在膜上的光的色溫。每個波長的權重乘上黑體輻射比 B(λ,T)/B(λ,6504K)（Planck），再把亮度歸一
+// → 同一個膜厚，反射出來的干涉色往藍、紫、青偏
+const planck = (l, T) => 1 / (l ** 5 * (Math.exp(1.4388e7 / (l * T)) - 1));
+function setCool(T) {
+  const w = new Float32Array(NL * 3), sum = [0, 0, 0];
+  for (let i = 0; i < NL; i++) {
+    const k = planck(LAMBDA[i], T) / planck(LAMBDA[i], 6504);
+    for (let c = 0; c < 3; c++) { w[i * 3 + c] = WRGB[i * 3 + c] * k; sum[c] += w[i * 3 + c]; }
+  }
+  const Y = 0.2126 * sum[0] + 0.7152 * sum[1] + 0.0722 * sum[2];
+  for (let i = 0; i < w.length; i++) w[i] /= Y;
+  gl.useProgram(PM.p); gl.uniform3fv(PM.u.uW, w);
+}
+setCool(CFG.cool.v);
 const KNEE = 0.55;
 
 /* ================================== 相機與畫面幾何 ================================== */
@@ -620,6 +658,7 @@ function layout() {
   gl.bindTexture(gl.TEXTURE_2D, bgTex);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, VIEW.bufW, VIEW.bufH, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
   bgDirty = true;
+  if (typeof drawSplashBg === 'function') drawSplashBg();
 }
 // 薄透鏡 CoC 直徑（相機畫面 px）
 function cocPx() {
@@ -752,37 +791,43 @@ addEventListener('keydown', e => {
   if (e.key === 't' || e.key === 'T') togglePanel();
 });
 addEventListener('keyup', e => { if (KEY[e.key]) keyS = 0; });
-function demoBreath(t) { const u = t % 16; return u < 4.5 ? 0.2 : u < 6.5 ? 0 : u < 8.5 ? 0.68 : u < 10.5 ? 0 : u < 11.5 ? 0.95 : 0; }
+function demoBreath(t) { const u = t % 11; return u < 3.5 ? 0.25 : u < 4.6 ? 0 : u < 7 ? 0.6 : u < 8.1 ? 0 : u < 9.3 ? 0.95 : 0; }
 
-/* ================================== 泡泡的物理 ================================== */
+/* ================================== 泡泡的物理 ==================================
+   一次只吹一顆：吹嘴上那顆離開之後，才開始下一顆。吹多久長多大，越用力長越快。
+   所有泡泡都在同一個深度平面（Z0）上 → 畫面上的圓不重疊就是真的不重疊。
+   吹嘴上正在長大的那顆推不動（被吹嘴固定住），其他泡泡被它往上、左、右擠出畫面。 */
 const bubbles = [], drops = [];
 let growers = [];
-const S = {t: 0, breath: 0, prev: 0, ds: 0, sMode: 0, gap: 1, softUsed: false, spawnAcc: 0, turb: 0.12};
+const S = {t: 0, t0: 0, breath: 0, prev: 0, ds: 0, gap: 1, turb: 0.12};
 const MODES = ['a2', 'b2', 'a3', 'a4'];
 // Lamb (1932)：兩種流體間的球形界面，第 l 個模態 ω² = σ'(l−1)l(l+1)(l+2) / (R³(ρi(l+1) + ρo l))
 // 肥皂泡內外都是空氣、膜有兩個表面 → ω_l ∝ √((l−1)l(l+1)(l+2)/(2l+1)) · R^(−3/2)  → 1 : 1.89 : 2.89
 const lamb = l => Math.sqrt((l - 1) * l * (l + 1) * (l + 2) / (2 * l + 1));
 const RATIO = {a2: 1, b2: 1.04, a3: lamb(3) / lamb(2), a4: lamb(4) / lamb(2)};
 const omega2 = r => clamp(10 * Math.pow(0.35 / Math.max(r, 0.03), 1.5), 2.5, 40);
+const Z0 = 1.4;
 const half = z => { const d = Math.max(VIEW.camZ - z, 0.05); return [d * VIEW.tx, d * VIEW.ty]; };
 // 輕重：膜的質量 ∝ r²、空氣拖曳 ∝ r → 越小的泡泡越容易被氣流帶走
 const lightness = r => clamp(Math.pow(0.35 / (r + 0.05), 0.8), 0.4, 2.6);
 
+function makeBubble(x, y, state) {
+  return {state, x, y, z: Z0, vx: 0, vy: 0, vz: 0, r: 0.03, vol: 4 / 3 * Math.PI * 0.03 ** 3, seed: rand(), age: 0,
+    life: CFG.life.v * lerp(0.75, 1.25, rand()), U: [0, -1, 0.3], V: [1, 0, 0],
+    m: {a2: 0, b2: 0, a3: 0, a4: 0}, mv: {a2: 0, b2: 0, a3: 0, a4: 0}, pinch: 0, pinchDur: 0.2, pop: null, thin: 1,
+    look: {tilt: lerp(-0.22, 0.22, rand()), egg: lerp(-0.07, 0.13, rand()), pear: lerp(0.5, 1.2, rand()),
+      flat: lerp(-0.11, 0.11, rand()), waist: lerp(-0.04, 0.05, rand()), spin: lerp(-1, 1, rand()),
+      wobA: lerp(0.5, 1.9, rand()), wobF: lerp(0.65, 1.45, rand())}};
+}
 function spawn() {
   if (bubbles.length >= MAXB) {
-    let k = -1;
-    for (let i = 0; i < bubbles.length; i++) if (bubbles[i].state === 'free' && !bubbles[i].pop && (k < 0 || bubbles[i].z < bubbles[k].z)) k = i;
+    const k = bubbles.findIndex(b => b.state === 'free' && !b.pop);
     if (k < 0) return null;
     bubbles.splice(k, 1);
   }
-  const z = lerp(1.0, 1.8, rand()), [hx, hy] = half(z);
-  const b = {state: 'grow', x: lerp(-0.08, 0.08, rand()) * hx, y: -hy, z, vx: 0, vy: 0, vz: 0,
-    r: 0.03, vol: 4 / 3 * Math.PI * 0.03 ** 3, seed: rand(), age: 0, life: CFG.life.v * lerp(0.6, 1.4, rand()),
-    U: [0, -1, 0.3], V: [1, 0, 0], m: {a2: 0, b2: 0, a3: 0, a4: 0}, mv: {a2: 0, b2: 0, a3: 0, a4: 0},
-    rCap: Infinity, pinch: 0, pinchDur: 0.2, pop: null, solo: false, thin: 1,
-    look: {tilt: lerp(-0.22, 0.22, rand()), egg: lerp(-0.07, 0.13, rand()), pear: lerp(0.5, 1.6, rand()),
-      flat: lerp(-0.11, 0.11, rand()), waist: lerp(-0.05, 0.08, rand()), spin: lerp(-1, 1, rand()),
-      wobA: lerp(0.5, 1.9, rand()), wobF: lerp(0.65, 1.45, rand())}};
+  const [hx, hy] = half(Z0);
+  const b = makeBubble(lerp(-0.2, 0.2, rand()) * hx, -hy, 'grow');
+  b.x0 = b.x;
   bubbles.push(b);
   return b;
 }
@@ -793,26 +838,33 @@ function springs(b, tgt, kick, dt, zeta) {
     const a = -w * w * (b.m[k] - tgt[k]) - 2 * zeta * w * b.mv[k] + (kick[k] || 0);
     b.mv[k] += a * h; b.m[k] += b.mv[k] * h;
   }
-  for (const k of MODES) b.m[k] = clamp(b.m[k], -0.42, 0.42);
+  for (const k of MODES) b.m[k] = clamp(b.m[k], -0.32, 0.32);
 }
-function startPinch(b) { if (!b.pinch) { b.pinch = 1e-4; b.pinchDur = lerp(0.12, 0.6, smooth(0.25, 1.1, b.r)); } }
+// 形變幅度：大泡泡晃得慢、幅度也小一點（膜張力相同，慣性大）
+const soft = r => clamp(0.6 / r, 0.4, 1);
+// JS 版的半徑函數（跟著色器同一個式子）→ 碰撞時用實際的外形，而不是正圓
+function radialJS(b, d) {
+  const x = dot(d, b.U), y = dot(d, b.V), x2 = x * x;
+  return 1 + b.m.a2 * (1.5 * x2 - 0.5) + b.m.a3 * (2.5 * x2 * x - 1.5 * x) + b.m.a4 * (4.375 * x2 * x2 - 3.75 * x2 + 0.375) + b.m.b2 * (1.5 * y * y - 0.5);
+}
+function startPinch(b) { if (!b.pinch) { b.pinch = 1e-4; b.pinchDur = lerp(0.15, 0.6, smooth(0.25, 1.1, b.r)); } }
 function release(b, s) {
   b.state = 'free';
   const L = lightness(b.r);
-  b.vy = (0.14 + 4.6 * Math.pow(s, 1.5)) * L;
-  b.vz = -(0.12 + 2.8 * s * s) * L;
-  b.vx = b.vy * lerp(-0.09, 0.09, rand());
-  // 脫離瞬間被拉長的膜要彈回來：縱向一縮，晃幾下才變圓
-  b.mv.a2 -= 6 * b.m.a2 + 1.4; b.mv.a3 += 3.8; b.mv.b2 += lerp(-1.4, 1.4, rand());
+  b.vy = (0.25 + 1.2 * s) * L;
+  b.vx = b.vy * lerp(-0.15, 0.15, rand());
+  // 脫離瞬間被拉長的膜要彈回來：縱向一縮，晃幾下才變圓（給的是速度 = 振幅 × ω，振幅固定）
+  const w = omega2(b.r), k = soft(b.r);
+  b.mv.a2 -= w * (0.7 * b.m.a2 + 0.1 * k); b.mv.a3 += w * RATIO.a3 * 0.08 * k; b.mv.b2 += w * lerp(-0.06, 0.06, rand()) * k;
 }
-function pop(b, dir) { if (!b.pop) { b.pop = {dir: norm(dir), ang: 0, acc: 0}; if (b.state === 'grow') b.state = 'free'; growers = growers.filter(g => g !== b); } }
+function pop(b, dir) { if (!b.pop) { b.pop = {dir: norm(dir), ang: 0, acc: 0}; if (b.state === 'grow') b.state = 'free'; } }
 
-// 空氣：吹氣柱 + 不可壓縮的亂流（流函數 ψ 的旋度：v = (∂ψ/∂y, −∂ψ/∂x)，只會打轉，不會憑空湧出）
+// 空氣：不可壓縮的亂流（流函數 ψ 的旋度：v = (∂ψ/∂y, −∂ψ/∂x)，只會打轉，不會憑空湧出）
 const TURB = [[1.25, 1.0, 0.33, 0.0], [2.6, 0.45, 0.68, 2.3], [5.1, 0.18, 1.25, 4.1]];
-function air(x, y, z, t) {
+function air(x, y, t) {
   let vx = 0, vy = 0;
   for (const [k, a, w, p] of TURB) {
-    const X = k * x + 0.55 * k * z + p + w * t, Y = 1.11 * k * y + 1.6 * p - 0.75 * w * t;
+    const X = k * x + p + w * t, Y = 1.11 * k * y + 1.6 * p - 0.75 * w * t;
     vx += a * 1.11 * k * Math.sin(X) * Math.cos(Y);   // ∂ψ/∂y，ψ = a sin X sin Y
     vy -= a * k * Math.cos(X) * Math.sin(Y);          // −∂ψ/∂x
   }
@@ -821,35 +873,20 @@ function air(x, y, z, t) {
 
 function updateBlow(dt, s) {
   S.ds = clamp((s - S.prev) / Math.max(dt, 1e-3), -8, 8); S.prev = s;
-  growers = growers.filter(g => g.state === 'grow' && !g.pinch && !g.pop);
   S.gap = s > 0.02 ? 0 : S.gap + dt;
-  if (S.gap > 0.3) S.softUsed = false;
-  S.sMode += (s - S.sMode) * Math.min(1, dt * (s > S.sMode ? 3 : 2));
+  growers = bubbles.filter(b => b.state === 'grow' && !b.pop);
+  const g = growers.find(b => !b.pinch);
   if (s > 0.02) {
-    const strong = S.sMode > 0.75, soft = S.sMode <= 0.6;
-    const want = strong ? 9 : soft ? 1 : 3;
-    S.spawnAcc = Math.min(S.spawnAcc + (strong ? 45 : 16) * dt, 2);
-    if (growers.length < want && S.spawnAcc >= 1 && !(soft && S.softUsed)) {
-      const b = spawn();
-      if (b) { growers.push(b); S.spawnAcc -= 1; b.solo = soft; if (soft) S.softUsed = true; }
+    if (!growers.length) spawn();
+    if (g) {
+      // 麥克風的聲壓比 → 氣流速度 U（相對值）；吹進去的空氣量 Q ∝ U。體積守恆：dV = Q dt → r = ∛(3V/4π)
+      const U = 10 ** (1.4 * s), rMax = lerp(1.05, 1.3, g.seed) * CFG.size.v;
+      const q = 0.9 * U * (0.65 + 0.35 * wav(g.age * 4.1 * g.look.wobF, g.seed)) * (1 + 0.15 * Math.max(0, S.ds));
+      g.vol += Math.max(0, q) * dt;
+      g.r = Math.cbrt(3 * g.vol / (4 * Math.PI));
+      if (g.r >= rMax) { g.r = rMax; g.vol = 4 / 3 * Math.PI * g.r ** 3; startPinch(g); }
     }
-    // 麥克風的聲壓比 → 氣流速度 U（相對值）；吹進去的空氣量 ∝ U，平均分給正在長的泡泡
-    const U = 10 ** (1.4 * s), qEach = 0.9 * U / Math.max(1, growers.length);
-    for (const b of growers) {
-      const rMax = lerp(1.2, 1.45, b.seed) * CFG.size.v;
-      // 脫離半徑：氣流拖曳 ∝ ρU²r² 對抗膜在吹嘴上的附著 → r ∝ U^(−3/2)。越用力越小
-      const rDet = Math.min(rMax, 0.16 * CFG.size.v * Math.pow(21.4 / U, 1.5) * lerp(0.72, 1.28, b.seed));
-      if (!(b.solo && soft)) b.rCap = Math.min(b.rCap, rDet);
-      const target = Math.min(rMax, b.rCap);
-      // 體積守恆：dV = Q dt → r = ∛(3V/4π)，越大長越慢
-      const q = qEach * (0.65 + 0.35 * wav(b.age * 4.1 * b.look.wobF, b.seed)) * (1 + 0.15 * Math.max(0, S.ds));
-      b.vol += Math.max(0, q) * dt;
-      b.r = Math.cbrt(3 * b.vol / (4 * Math.PI));
-      if (b.r >= target) { b.r = target; b.vol = 4 / 3 * Math.PI * b.r ** 3; startPinch(b); }
-    }
-  } else if (S.gap > 0.15) {
-    for (const b of growers) { if (b.r > 0.1) startPinch(b); else b.state = 'gone'; }
-  }
+  } else if (g && S.gap > 0.15) { if (g.r > 0.1) startPinch(g); else g.state = 'gone'; }
 }
 
 function popMist(b, ang, rimSpeed, n) {
@@ -871,18 +908,28 @@ function popMist(b, ang, rimSpeed, n) {
 }
 
 function updateBubbles(dt, s) {
-  const tA = 0.12 + 0.7 * s;
+  const tA = 0.12 + 0.5 * s;
   S.turb += (tA - S.turb) * Math.min(1, dt * (tA > S.turb ? 2 : 0.4));
   const T = S.t;
   for (const b of bubbles) {
     b.age += dt;
-    b.thin = 1 / Math.sqrt(1 + b.age / (b.life / 24));      // 排液變薄：h ∝ (1 + t/τ)^(−1/2)，壽命到時剩 1/5
     const [hx, hy] = half(b.z);
-    if (b.popIn !== undefined && !b.pop && (b.popIn -= dt) <= 0) pop(b, [lerp(-1, 1, rand()), lerp(-1, 1, rand()), lerp(-0.2, 1, rand())]);
+    if (b.state === 'float') {
+      // 開場的那顆：在畫面正中間漂，直徑 85px（Figma）
+      const px = 2 * hy / (canvas.clientHeight || 1);
+      if (!b.pop) {
+        b.r = 42.5 * px;
+        b.x = 3 * px * Math.sin(T * 0.71 + 1.3); b.y = 4 * px * Math.sin(T * 0.53);
+        b.U = norm([0.35 * Math.sin(T * 0.31), 1, 0.3 * Math.cos(T * 0.27)]);
+        b.V = [Math.cos(T * 0.2), 0, Math.sin(T * 0.2)];
+        springs(b, {a2: 0.03 * Math.sin(T * 1.3), b2: 0.03 * Math.sin(T * 1.7 + 1), a3: 0.015 * Math.sin(T * 2.1), a4: 0}, {}, dt, 0.25);
+        continue;
+      }
+    } else b.thin = 1 / Math.sqrt(1 + b.age / (b.life / 24));   // 頂端排液變薄：h ∝ (1 + t/τ)^(−1/2)
     if (b.state === 'free' && !b.pop && b.age > b.life) pop(b, [lerp(-0.25, 0.25, rand()), 1, lerp(-0.25, 0.25, rand())]);   // 頂端膜太薄 → 從頂端破
     if (b.pop) {
       // Taylor–Culick：洞緣以等速 v ∝ 1/√h 收縮 → 開口角速度 v / r
-      const w = 10.5 / (b.r * Math.sqrt(b.thin));
+      const w = 10.5 / (b.r * Math.sqrt(b.thin) + 0.02);
       const prev = b.pop.ang;
       b.pop.ang = Math.min(Math.PI * 1.1, prev + w * dt);
       const d = b.pop.ang - prev;
@@ -890,7 +937,7 @@ function updateBubbles(dt, s) {
       b.pop.acc += total * d * Math.max(0.15, Math.sin(Math.min(b.pop.ang, Math.PI))) / 2;   // 水滴數 ∝ 洞緣長度
       const n = Math.floor(b.pop.acc); b.pop.acc -= n;
       if (n > 0) popMist(b, b.pop.ang, b.r * w, n);
-      b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt;
+      b.x += b.vx * dt; b.y += b.vy * dt;
       if (b.pop.ang >= Math.PI * 1.1) b.state = 'out';
       continue;
     }
@@ -900,62 +947,61 @@ function updateBubbles(dt, s) {
       b.U = norm([Math.sin(tilt), -Math.cos(tilt), 0.33 + 0.14 * wav(A * 0.8, b.seed + 13)]);
       const rot = L.spin * A * 0.9 + b.seed * 6.28;
       b.V = [Math.cos(rot), 0.2 * Math.sin(rot * 0.7), Math.sin(rot)];
-      const wob = L.wobA * (0.35 + s);
+      const wob = L.wobA * (0.35 + s), sk = soft(b.r), w2 = omega2(b.r);
       const tgt = {
-        a2: 0.05 + L.egg + 0.14 * s + 0.03 * wob * wav(A * 2.2 * wf, b.seed + 17),
-        b2: L.flat + 0.05 * wob * wav(A * 3.0 * wf, b.seed + 3),
-        a3: -(0.04 + 0.12 * s) * L.pear + 0.035 * wob * wav(A * 1.6 * wf, b.seed + 19),
-        a4: L.waist * (0.4 + s) + 0.04 * wob * wav(A * 5.1 * wf, b.seed + 7)};
-      const kick = {a2: 1.4 * S.ds, a3: -1.0 * S.ds, b2: 5 * S.ds * L.flat};
+        a2: (0.03 + 0.5 * L.egg + 0.06 * s + 0.03 * wob * wav(A * 2.2 * wf, b.seed + 17)) * sk,
+        b2: (L.flat + 0.04 * wob * wav(A * 3.0 * wf, b.seed + 3)) * sk,
+        a3: (-(0.03 + 0.06 * s) * L.pear + 0.03 * wob * wav(A * 1.6 * wf, b.seed + 19)) * sk,
+        a4: (L.waist * (0.3 + 0.5 * s) + 0.03 * wob * wav(A * 5.1 * wf, b.seed + 7)) * sk};
+      const kick = {a2: 0.025 * w2 * w2 * S.ds * sk, a3: -0.018 * w2 * w2 * S.ds * sk, b2: 0.08 * w2 * w2 * S.ds * L.flat * sk};
       if (b.pinch > 0) {
         // 縮頸：根部變細、整顆被拉長往上提
         b.pinch += dt;
         const p = smooth(0, b.pinchDur, b.pinch);
-        tgt.a2 = lerp(tgt.a2, 0.3, p); tgt.a3 = lerp(tgt.a3, -0.25, p); tgt.a4 = lerp(tgt.a4, 0.04, p);
+        tgt.a2 = lerp(tgt.a2, 0.16 * sk, p); tgt.a3 = lerp(tgt.a3, -0.14 * sk, p); tgt.a4 = lerp(tgt.a4, 0.02 * sk, p);
         b.y += 0.6 * b.r * dt / b.pinchDur;
-        if (b.pinch >= b.pinchDur) release(b, Math.max(S.sMode, s, 0.05));
+        if (b.pinch >= b.pinchDur) release(b, Math.max(s, 0.05));
       } else {
-        b.x += wav(A * 1.7, b.seed) * 0.05 * s * dt;
+        b.x += (wav(A * 1.7, b.seed) * 0.05 * s - 0.6 * (b.x - b.x0)) * dt;
         b.y = -hy + b.r * 0.72;                                  // 一半埋在畫面下緣（吹嘴在下面）
       }
       springs(b, tgt, kick, dt, 0.35);
       continue;
     }
     if (b.state === 'gone') { b.r *= Math.exp(-12 * dt); continue; }
-    // 自由飛行：速度往空氣的速度靠（越小越快跟上）
+    // 自由飄：速度往空氣的速度靠（越小越快跟上）；吹氣柱往上推；溫暖潮濕的呼氣讓它微微往上飄
     const hn = clamp01((b.y + hy) / (2 * hy)), Lw = lightness(b.r);
-    const jw = 0.18 + 0.5 * hn;
-    const jet = Math.exp(-((b.x / (hx * jw)) ** 2)) * (1.2 - 0.6 * hn);
-    const lift = s * (0.35 + 0.65 * smooth(0.1, 0.6, s)) * hy * 1.4 * jet * Lw;
-    const tb = air(b.x, b.y, b.z, T);
-    const wind = [tb[0], tb[1] + lift, -0.04 * (0.5 + 0.5 * wav(T * 0.3, b.seed + 4)) - 0.8 * s * jet * Lw];
-    const k = Math.min(1, dt * (1.2 + s) * 0.6 / (b.r + 0.1));
-    b.vx += (wind[0] - b.vx) * k;
-    b.vy += (wind[1] - b.vy) * k - 0.035 * dt;                   // 膜比空氣重一點點
-    b.vz += (wind[2] - b.vz) * k;
-    const e = b.vz * dt / (b.z - VIEW.camZ);                     // 深度方向沿著視線走（畫面位置不變、變小）
-    b.x += b.x * e + b.vx * dt; b.y += b.y * e + b.vy * dt; b.z += b.vz * dt;
-    const sp = Math.hypot(b.vx, b.vy, b.vz);
-    if (sp > 0.05) { const a = Math.min(1, dt * 2); b.U = norm([lerp(b.U[0], b.vx / sp, a), lerp(b.U[1], b.vy / sp, a), lerp(b.U[2], b.vz / sp, a)]); }
+    const jet = Math.exp(-((b.x / (hx * (0.3 + 0.5 * hn))) ** 2)) * (1.2 - 0.6 * hn);
+    const tb = air(b.x, b.y, T);
+    const k = Math.min(1, dt * (0.9 + s) * 0.6 / (b.r + 0.1));
+    b.vx += (tb[0] - b.vx) * k;
+    b.vy += (tb[1] + 0.9 * s * jet * Lw + 0.07 - b.vy) * k;
+    b.x += b.vx * dt; b.y += b.vy * dt;
+    const sp = Math.hypot(b.vx, b.vy);
+    if (sp > 0.05) { const a = Math.min(1, dt * 2); b.U = norm([lerp(b.U[0], b.vx / sp, a), lerp(b.U[1], b.vy / sp, a), lerp(b.U[2], 0.25, a)]); }
     b.V = norm(cross(b.U, [Math.sin(T * 0.4 + b.seed * 9), Math.cos(T * 0.4 + b.seed * 9), 0.3]));
-    springs(b, {a2: -0.05 * Math.min(sp, 1.5) + 0.035 * wav(T * 1.3, b.seed + 5), b2: 0.045 * wav(T * 1.7, b.seed + 8),
-      a3: 0.015 * wav(T * 2.1, b.seed + 1), a4: 0}, {}, dt, 0.08);
-    const [hx2, hy2] = half(b.z);
-    if (b.z < -30 || b.z > VIEW.camZ - 1.2 || b.y - b.r > hy2 || b.y + b.r < -hy2 - 1 || Math.abs(b.x) - b.r > hx2 + 0.3) b.state = 'out';
+    const sk = soft(b.r);
+    springs(b, {a2: (-0.05 * Math.min(sp, 1.5) + 0.035 * wav(T * 1.3, b.seed + 5)) * sk, b2: 0.045 * wav(T * 1.7, b.seed + 8) * sk,
+      a3: 0.015 * wav(T * 2.1, b.seed + 1) * sk, a4: 0}, {}, dt, 0.1);
+    if (b.x - b.r > hx || b.x + b.r < -hx || b.y - b.r > hy || b.y + b.r < -hy - 0.5) b.state = 'out';   // 完全離開畫面
   }
-  // 互相推開
-  for (let i = 0; i < bubbles.length; i++) for (let j = i + 1; j < bubbles.length; j++) {
-    const a = bubbles[i], b = bubbles[j];
-    if (a.pop || b.pop || a.state === 'gone' || b.state === 'gone' || a.state === 'out' || b.state === 'out') continue;
-    const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, d = Math.hypot(dx, dy, dz) || 1e-4, minD = (a.r + b.r) * 0.97;
+  // 不重疊：同一平面上的圓做位置約束（質量 ∝ r²，膜的面積）；吹嘴上正在長的那顆質量無限大
+  const live = bubbles.filter(b => !b.pop && (b.state === 'free' || b.state === 'grow'));
+  for (let it = 0; it < 4; it++) for (let i = 0; i < live.length; i++) for (let j = i + 1; j < live.length; j++) {
+    const a = live[i], b = live[j];
+    const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1e-4;
+    if (d >= (a.r + b.r) * 1.5) continue;
+    const n3 = [dx / d, dy / d, 0], minD = (a.r * radialJS(a, n3) + b.r * radialJS(b, [-n3[0], -n3[1], 0])) * 1.03;
     if (d >= minD) continue;
-    const wa = a.state === 'grow' ? 0 : 1, wb = b.state === 'grow' ? 0 : 1;
-    if (wa + wb === 0) continue;
-    const nx = dx / d, ny = dy / d, nz = dz / d, push = (minD - d) * Math.min(1, dt * 8) / (wa + wb);
-    a.x -= nx * push * wa; a.y -= ny * push * wa; a.z -= nz * push * wa;
-    b.x += nx * push * wb; b.y += ny * push * wb; b.z += nz * push * wb;
-    const rv = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny + (b.vz - a.vz) * nz;
-    if (rv < 0) { const q = rv / (wa + wb); a.vx += nx * q * wa; a.vy += ny * q * wa; a.vz += nz * q * wa; b.vx -= nx * q * wb; b.vy -= ny * q * wb; b.vz -= nz * q * wb; }
+    const ia = a.state === 'grow' ? 0 : 1 / (a.r * a.r + 0.02), ib = b.state === 'grow' ? 0 : 1 / (b.r * b.r + 0.02);
+    if (ia + ib === 0) continue;
+    const nx = dx / d, ny = dy / d, over = minD - d, wa = ia / (ia + ib), wb = ib / (ia + ib);
+    a.x -= nx * over * wa; a.y -= ny * over * wa; b.x += nx * over * wb; b.y += ny * over * wb;
+    if (it === 0) {   // 被擠開的速度：之後會自己繼續滑出去
+      const rv = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny, sep = Math.min(2.5, 0.5 * over / Math.max(dt, 1e-3));
+      const dv = Math.max(0, sep - rv);
+      a.vx -= nx * dv * wa; a.vy -= ny * dv * wa; b.vx += nx * dv * wb; b.vy += ny * dv * wb;
+    }
   }
   for (let i = bubbles.length - 1; i >= 0; i--) { const b = bubbles[i]; if (b.state === 'out' || (b.state === 'gone' && b.r < 0.01)) bubbles.splice(i, 1); }
 }
@@ -972,10 +1018,11 @@ function updateDrops(dt) {
 }
 function step(dt) {
   S.t += dt;
-  S.breath = DEMO ? demoBreath(S.t) : Math.max(keyS, holdS, micS);
-  updateBlow(dt, S.breath);
+  S.breath = !entered ? 0 : DEMO ? demoBreath(S.t - S.t0) : Math.max(keyS, holdS, micS);
+  if (entered) updateBlow(dt, S.breath);
   updateBubbles(dt, S.breath);
   updateDrops(dt);
+  updateInk(dt);
 }
 
 /* ================================== 互動 ================================== */
@@ -1011,55 +1058,151 @@ const endHold = e => { if (hold && e.pointerId === hold.id) { hold = null; holdS
 canvas.addEventListener('pointerup', endHold); canvas.addEventListener('pointercancel', endHold);
 addEventListener('touchstart', e => { if (e.touches.length === 3) togglePanel(); }, {passive: true});
 
-// 搖手機：重力以外的加速度超過 10 m/s² → 飛行中的泡泡依力道破掉一部分
-let shakeOn = false, lastShake = 0;
-function startShake() {
-  if (shakeOn || !('DeviceMotionEvent' in window)) return;
-  const on = () => { if (!shakeOn) { shakeOn = true; addEventListener('devicemotion', onMotion); } };
-  if (typeof DeviceMotionEvent.requestPermission === 'function') DeviceMotionEvent.requestPermission().then(r => { if (r === 'granted') on(); }).catch(() => {});
-  else on();
-}
-function onMotion(e) {
-  const a = e.acceleration, g = e.accelerationIncludingGravity;
-  let m;
-  if (a && a.x != null) m = Math.hypot(a.x, a.y, a.z);
-  else if (g && g.x != null) m = Math.abs(Math.hypot(g.x, g.y, g.z) - 9.81);
-  else return;
-  const now = performance.now();
-  if (m > 10 && now - lastShake > 300) {
-    lastShake = now;
-    const k = smooth(10, 30, m), chance = lerp(0.2, 0.97, k);
-    for (const b of bubbles) if (b.state === 'free' && !b.pop && b.popIn === undefined && rand() < chance) b.popIn = 0.5 * rand() ** 2 * lerp(1, 0.6, k);
-  }
-}
-
 /* ================================== 介面 ================================== */
 const hintEl = $('hint'); let hintTimer = 0;
 function setHint(t, ms) { clearTimeout(hintTimer); hintEl.textContent = t; hintEl.style.opacity = 1; if (ms) hintTimer = setTimeout(() => { hintEl.style.opacity = 0; }, ms); }
-let entered = false;
+let entered = false, started = false;
 function enter() {
-  entered = true; $('splash').hidden = true;
+  entered = true; S.t0 = S.t; $('splash').hidden = true;
+  for (const b of bubbles) if (b.state === 'float' && !b.pop) b.state = 'out';
   if (!mic) setHint(matchMedia('(pointer: fine)').matches ? 'No microphone — hold 1 / 2 / 3 to blow' : 'No microphone — press and hold to blow,\ndrag up to blow harder', 6000);
-  else setHint('Blow into the mic at the bottom', 5000);
 }
 async function begin() {
-  $('go').textContent = 'STARTING…';
-  startShake();
   const micP = mic ? Promise.resolve() : startMic().catch(() => {});
   try { if (source !== video) await startCamera(); }
   catch (e) {
     console.warn(e);
-    $('startBtns').hidden = true; $('fail').hidden = false;
-    $('failWhy').textContent = 'Allow camera access for this page, or use a photo from this device.';
+    $('pun').hidden = $('how').hidden = true; $('failA').hidden = $('failB').hidden = false;
     await micP; return;
   }
   await micP;
   enter();
 }
-$('go').addEventListener('click', begin);
-$('retry').addEventListener('click', () => { $('fail').hidden = true; $('startBtns').hidden = false; begin(); });
-$('useImg').addEventListener('click', () => { if (!mic && !micFailed) startMic().catch(() => {}); $('file').click(); });
+// 開場：點畫面 → 中間的泡泡破掉 → 要相機與麥克風權限
+$('splash').addEventListener('click', e => {
+  if (started) return;
+  started = true;
+  const sb = bubbles.find(b => b.state === 'float');
+  let ox = e.clientX, oy = e.clientY;
+  if (sb) {
+    // 泡泡在螢幕上的圓：破口取在離點擊最近的泡泡邊上（點在泡泡裡就是點的地方）
+    const W = canvas.clientWidth, H = canvas.clientHeight, d = VIEW.camZ - sb.z;
+    const cx = (0.5 + 0.5 * sb.x / (d * VIEW.tx)) * W, cy = (0.5 - 0.5 * sb.y / (d * VIEW.ty)) * H, R = 42.5;
+    const dx = ox - cx, dy = oy - cy, dd = Math.hypot(dx, dy) || 1;
+    if (dd > R) { ox = cx + dx / dd * R; oy = cy + dy / dd * R; }
+    if (!popAt(e.clientX, e.clientY)) pop(sb, [dx / dd * 0.7, -dy / dd * 0.7, 1]);
+  }
+  scatterGlyph(ox, oy);
+  $('splash').classList.add('leaving');
+  begin();
+});
+$('failA').addEventListener('click', e => { e.stopPropagation(); $('failA').hidden = $('failB').hidden = true; begin(); });   // 再試一次
+$('failB').addEventListener('click', e => { e.stopPropagation(); if (!mic && !micFailed) startMic().catch(() => {}); $('file').click(); });
+$('file').addEventListener('click', e => e.stopPropagation());
 $('file').addEventListener('change', e => { const f = e.target.files?.[0]; if (f) useImage(f); });
+
+// 開場背景：黑底中間一個「歕」，畫進背景貼圖 → 泡泡浮在字的上面，字是透過泡泡膜看到的
+const splashCv = document.createElement('canvas');
+function drawSplashBg() {
+  if (srcW || source) return;
+  const w = canvas.width, h = canvas.height, dpr = w / (canvas.clientWidth || w);
+  splashCv.width = w; splashCv.height = h;
+  const g = splashCv.getContext('2d');
+  g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
+  if (!ink.used) {
+    g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.font = `200 ${40 * dpr}px "Chiron GoRound TC", "PingFang TC", "Noto Sans TC", sans-serif`;
+    g.fillText('歕', w / 2, h / 2);
+  }
+  gl.bindTexture(gl.TEXTURE_2D, bgTex);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, splashCv);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+}
+document.fonts?.load('200 40px "Chiron GoRound TC"', '歕').then(drawSplashBg).catch(() => {});
+
+/* 「歕」散掉：字的每個像素是一顆墨粒。泡泡從點的地方破開，破口推出一圈往外擴散的氣流（波前等速前進），
+   波前掃到哪顆墨粒才把它推走 → 字從破口那一側開始散開。被推走之後：
+   ・推力隨離破口的距離衰減：v0 = V·e^(−d/L)
+   ・空氣阻力讓速度往當地的空氣速度靠（指數衰減）
+   ・空氣是不可壓縮的亂流：流函數 ψ = Σ a sin(kx + ωt) sin(ky − ωt)，速度 (∂ψ/∂y, −∂ψ/∂x) → 墨粒被帶著打轉
+   ・墨粒蒸發：亮度 e^(−t/τ) 淡出 */
+const ink = {used: false, on: false, t: 0, n: 0, px: 1, dpr: 1, ox: 0, oy: 0};
+function scatterGlyph(ox, oy) {
+  if (ink.used || srcW || source) return;
+  const w = splashCv.width, h = splashCv.height;
+  if (!w || !h) return;
+  const dpr = w / (canvas.clientWidth || w), R = Math.ceil(48 * dpr);
+  const x0 = Math.max(0, Math.floor(w / 2 - R)), y0 = Math.max(0, Math.floor(h / 2 - R));
+  const bw = Math.min(w - x0, 2 * R), bh = Math.min(h - y0, 2 * R);
+  const px = splashCv.getContext('2d').getImageData(x0, y0, bw, bh).data;
+  let count = 0; for (let i = 0; i < px.length; i += 4) if (px[i] > 24) count++;
+  const st = dpr >= 2 || count > INKMAX ? 2 : 1;           // 高解析度螢幕每 2px 取一顆、點也是 2px，散開後才看得見
+  const P = [];
+  for (let y = 0; y < bh; y += st) for (let x = 0; x < bw; x += st) {
+    const v = px[(y * bw + x) * 4]; if (v <= 24) continue;
+    P.push((x0 + x + 0.5 * st) / dpr, (y0 + y + 0.5 * st) / dpr, v / 255);   // 存成 CSS px：解析度改變時也不會錯位
+  }
+  const n = Math.min(P.length / 3, INKMAX);
+  Object.assign(ink, {used: true, on: n > 0, t: 0, n, px: st / dpr, ox, oy,
+    x: new Float32Array(n), y: new Float32Array(n), vx: new Float32Array(n), vy: new Float32Array(n),
+    a: new Float32Array(n), hit: new Float32Array(n), tau: new Float32Array(n), kicked: new Uint8Array(n)});
+  const c = 120;                                             // 波前速度（CSS px/s）：約 0.35 秒掃過整個字
+  for (let i = 0; i < n; i++) {
+    ink.x[i] = P[i * 3]; ink.y[i] = P[i * 3 + 1]; ink.a[i] = P[i * 3 + 2];
+    ink.hit[i] = Math.hypot(ink.x[i] - ink.ox, ink.y[i] - ink.oy) / c + 0.02 * rand();
+    ink.tau[i] = lerp(0.6, 1.6, rand());
+  }
+  drawSplashBg();                                            // 背景上的字拿掉，換成墨粒
+}
+function inkAir(x, y, t) {        // 亂流（CSS px/s）
+  const s = 1, A = 60;
+  let vx = 0, vy = 0;
+  for (const [k, a, w, p] of [[0.045, 1, 1.3, 0.0], [0.09, 0.5, 2.1, 1.7], [0.19, 0.25, 3.4, 4.2]]) {
+    const X = k * x * s + p + w * t, Y = 1.13 * k * y * s - 0.7 * p - w * t;
+    vx += a * 1.13 * k * Math.sin(X) * Math.cos(Y);
+    vy -= a * k * Math.cos(X) * Math.sin(Y);
+  }
+  return [vx * A * 22, vy * A * 22];
+}
+function updateInk(dt) {
+  if (!ink.on) return;
+  ink.t += dt;
+  const t = ink.t, V = 240, L = 60, drag = Math.min(1, dt * 1.5);
+  let alive = 0;
+  for (let i = 0; i < ink.n; i++) {
+    if (t < ink.hit[i]) { alive++; continue; }                // 波前還沒到：留在原地
+    if (!ink.kicked[i]) {
+      ink.kicked[i] = 1;
+      const dx = ink.x[i] - ink.ox, dy = ink.y[i] - ink.oy, dd = Math.hypot(dx, dy) || 1;
+      const sp = V * Math.exp(-dd / L) * lerp(0.55, 1.35, rand()), sw = lerp(-0.45, 0.45, rand());
+      ink.vx[i] = sp * (dx / dd - sw * dy / dd); ink.vy[i] = sp * (dy / dd + sw * dx / dd);
+    }
+    const [ux, uy] = inkAir(ink.x[i], ink.y[i], t);
+    ink.vx[i] += (ux - ink.vx[i]) * drag; ink.vy[i] += (uy - ink.vy[i]) * drag;
+    ink.x[i] += ink.vx[i] * dt; ink.y[i] += ink.vy[i] * dt;
+    if (Math.exp(-(t - ink.hit[i]) / ink.tau[i]) > 0.01) alive++;
+  }
+  if (!alive) ink.on = false;
+}
+function drawInk() {
+  if (!ink.on) return;
+  const t = ink.t;
+  for (let i = 0; i < ink.n; i++) {
+    const k = i * 3, age = Math.max(0, t - ink.hit[i]);
+    inkData[k] = ink.x[i]; inkData[k + 1] = ink.y[i]; inkData[k + 2] = ink.a[i] * Math.exp(-age / ink.tau[i]);
+  }
+  gl.useProgram(PI.p);
+  gl.bindVertexArray(vaoInk);
+  gl.bindBuffer(gl.ARRAY_BUFFER, inkBuf);
+  gl.bufferSubData(gl.ARRAY_BUFFER, 0, inkData, 0, ink.n * 3);
+  const k = canvas.width / (canvas.clientWidth || canvas.width);
+  gl.uniform2f(PI.u.uRes, canvas.clientWidth || canvas.width, canvas.clientHeight || canvas.height);
+  gl.uniform1f(PI.u.uPt, Math.max(1, Math.round(ink.px * k)));
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+  gl.drawArrays(gl.POINTS, 0, ink.n);
+  gl.disable(gl.BLEND);
+}
 
 // 調參面板
 const panel = $('panel'); let cocOut = null;
@@ -1072,7 +1215,7 @@ const panel = $('panel'); let cocOut = null;
     l.textContent = o.label; r.type = 'range'; Object.assign(r, {min: o.min, max: o.max, step: o.step, value: o.v});
     const f = o.fmt || (v => v.toFixed(2));
     out.textContent = f(o.v);
-    r.addEventListener('input', () => { o.v = parseFloat(r.value); out.textContent = f(o.v); if (o.g === 'Lens') { bgDirty = true; if (k === 'lens') layout(); } });
+    r.addEventListener('input', () => { o.v = parseFloat(r.value); out.textContent = f(o.v); if (k === 'cool') setCool(o.v); if (o.g === 'Lens') { bgDirty = true; if (k === 'lens') layout(); } });
     row.append(l, r, out); panel.append(row);
   }
   const row = document.createElement('div'); row.className = 'row';
@@ -1087,6 +1230,7 @@ function togglePanel() { if (entered) panel.hidden = !panel.hidden; }
 /* ================================== 畫面大小與效能 ================================== */
 const quality = {dprCap: 3, sampleScale: 1, slow: 0, last: 0};
 function watchSpeed(now) {
+  if (Q.has('fixq')) return;           // 測試用：不要自動降解析度
   if (quality.last) {
     const dt = now - quality.last;
     if (dt > 24 && dt < 250) quality.slow++; else quality.slow = Math.max(0, quality.slow - 1);
@@ -1108,22 +1252,18 @@ function resize() {
 }
 
 /* ================================== 每一幀 ================================== */
+bubbles.push(makeBubble(0, 0, 'float'));
 const warm = clamp(parseFloat(Q.get('warm')) || 0, 0, 30);
 for (let i = 0; i < warm * 60; i++) step(1 / 60);
-let lastT = 0, titleT0 = performance.now();
+let lastT = 0;
 function frame(now) {
   requestAnimationFrame(frame);
-  if (!$('splash').hidden) {     // 開場標題：膜 10 秒內從 900nm 變薄到 0 的干涉色
-    const h = 900 * (1 - ((now - titleT0) / 10000) % 1);
-    $('title').style.backgroundImage = `linear-gradient(90deg, ${filmRGB(h + 260)}, ${filmRGB(h + 130)}, ${filmRGB(h)})`;
-    document.documentElement.style.setProperty('--film', filmRGB(h + 130));
-  }
   watchSpeed(now);
   resize();
   const dt = lastT ? Math.min((now - lastT) / 1000, 1 / 20) : 1 / 60;
   lastT = now;
   if (mic) readMic(dt);
-  if ((entered || DEMO) && !window.__frozen) step(dt);
+  if (!window.__frozen) step(dt);
   if (uploadSource()) bgDirty = true;
   if (bgDirty && srcW) { renderBlur(); bgDirty = false; }
 
@@ -1161,11 +1301,12 @@ function frame(now) {
   gl.uniform1f(u.uTime, S.t);
   gl.uniform1f(u.uThick, CFG.thick.v); gl.uniform1f(u.uFlow, CFG.flow.v);
   gl.uniform1f(u.uCenter, CFG.center.v); gl.uniform1f(u.uEdge, CFG.edge.v); gl.uniform1f(u.uBehind, CFG.behind.v);
-  gl.uniform1i(u.uN, srcW ? n : 0);
+  gl.uniform1f(u.uVivid, CFG.vivid.v); gl.uniform1f(u.uLight, CFG.light.v);
+  gl.uniform1i(u.uN, n);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 
   const nd = Math.min(drops.length, MAXP);
-  if (nd > 0 && srcW) {
+  if (nd > 0) {
     for (let i = 0; i < nd; i++) {
       const d = drops[i], k = i * 5, f = 1 - d.age / d.life;
       mistData[k] = d.x; mistData[k + 1] = d.y; mistData[k + 2] = d.z; mistData[k + 3] = d.a * f * Math.sqrt(f); mistData[k + 4] = d.s;
@@ -1178,11 +1319,12 @@ function frame(now) {
     gl.uniform1i(PMI.u.uCam, 1);
     gl.uniform1f(PMI.u.uKnee, KNEE); gl.uniform1f(PMI.u.uWhite, CFG.white.v);
     gl.uniform2f(PMI.u.uRes, canvas.width, canvas.height); gl.uniform2f(PMI.u.uTan, VIEW.tx, VIEW.ty);
-    gl.uniform1f(PMI.u.uCamZ, VIEW.camZ); gl.uniform1f(PMI.u.uMaxLod, maxLod);
+    gl.uniform1f(PMI.u.uCamZ, VIEW.camZ); gl.uniform1f(PMI.u.uMaxLod, maxLod); gl.uniform1f(PMI.u.uLight, CFG.light.v);
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
     gl.drawArrays(gl.POINTS, 0, nd);
     gl.disable(gl.BLEND);
   }
+  drawInk();
   gl.bindVertexArray(null);
   if (cocOut && !panel.hidden) {
     const c = cocPx(), L = Math.max(srcW, srcH) || 1;
@@ -1192,10 +1334,10 @@ function frame(now) {
 layout();
 requestAnimationFrame(frame);
 // 測試用：直接觸發開始（只在自動測試時用得到）
-window.__paopao = {begin, bubbles, drops, S, CFG, VIEW, popAt, pop, get src() { return [srcW, srcH]; },
+window.__paopao = {begin, bubbles, drops, S, CFG, VIEW, popAt, pop, setCool, ink, get src() { return [srcW, srcH]; }, get entered() { return entered; },
   popFront(minR) { const b = bubbles.filter(b => b.state === 'free' && !b.pop && b.r > minR).sort((a, c) => c.z - a.z)[0]; if (b) pop(b, [0.25, 0.35, 1]); return b ? [b.x, b.y, b.r] : null; },
   advance(sec) { for (let i = 0; i < sec * 60; i++) step(1 / 60); },          // 測試用：快轉模擬
-  freeze(on) { window.__frozen = on; }, set(k, v) { CFG[k].v = v; bgDirty = true; if (k === 'lens') layout(); }};
+  freeze(on) { window.__frozen = on; }, set(k, v) { CFG[k].v = v; bgDirty = true; if (k === 'lens') layout(); if (k === 'cool') setCool(v); }};
 </script>
 </body>
 </html>
