@@ -784,7 +784,7 @@ function popMist(b, ang, rimSpeed, n) {
     drops.push({x: b.x + out[0] * b.r, y: b.y + out[1] * b.r, z: b.z + out[2] * b.r,
       vx: tan[0] * v + out[0] * vo + j() + b.vx, vy: tan[1] * v + out[1] * vo + j() + b.vy, vz: tan[2] * v + out[2] * vo + j() + b.vz,
       life: lerp(0.35, 0.9, rand()) * (big ? 1.3 : 1), age: 0, a: big ? lerp(0.7, 1, rand()) : lerp(0.4, 0.9, rand()),
-      s: b.r * (big ? lerp(0.03, 0.05, rand()) : lerp(0.01, 0.024, rand())), drag: big ? 3 : lerp(4, 7, rand())});
+      s: Math.max(b.r, 1.0) * (big ? lerp(0.03, 0.05, rand()) : lerp(0.01, 0.024, rand())), drag: big ? 3 : lerp(4, 7, rand())});   // 水滴大小不跟著泡泡縮：小泡泡破掉也看得到
   }
 }
 
