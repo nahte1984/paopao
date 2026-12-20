@@ -80,8 +80,7 @@ canvas { position: fixed; inset: 0; display: block; width: 100vw; height: 100vh;
 /* =====================================================================================
    paopao — 後鏡頭 + 吹泡泡
    原則：畫「原因」不畫「結果」
-   ・背景失焦：薄透鏡模型算出模糊圈（CoC），用光圈形狀（葉片多邊形、貓眼、球面像差、軸向色差）
-     在「還原過的場景亮度」裡做卷積 → 亮點自然變成散景光斑。不用高斯模糊。
+   ・背景：直接用最廣角的後鏡頭畫面（有超廣角就用超廣角）
    ・泡泡：球面上的勒讓德模態形變（頻率來自 Lamb 的球形界面振動公式）、
      Airy 薄膜干涉（16 個波長 → CIE 1931 → sRGB）、重力排液的膜厚場、
      反射直接查相機畫面（凸面鏡的虛像在泡泡附近，所以反射是清楚的）、
@@ -115,18 +114,8 @@ function rand() {               // mulberry32
 
 /* ---------------- 可調參數（T 鍵叫出面板；?fnum=2 之類可從網址設初始值） ---------------- */
 const CFG = {
-  lens:    {g: 'Lens', label: 'Focal',     min: 13,   max: 85,   step: 1,     v: 50,   fmt: v => v + 'mm'},   // 等效焦距：決定視角，也進 CoC 公式
-  fnum:    {g: 'Lens', label: 'Aperture',  min: 1.2,  max: 16,   step: 0.1,   v: 2.8,  fmt: v => 'f/' + v.toFixed(1)},
-  focus:   {g: 'Lens', label: 'Focus',     min: 0.15, max: 2,    step: 0.01,  v: 0.45, fmt: v => v.toFixed(2) + 'm'}, // 對焦在泡泡上
-  scene:   {g: 'Lens', label: 'Scene',     min: 0.5,  max: 20,   step: 0.1,   v: 3,    fmt: v => v.toFixed(1) + 'm'}, // 背景距離（手機鏡頭沒有深度，假設成一個平面）
-  blades:  {g: 'Lens', label: 'Blades',    min: 0,    max: 12,   step: 1,     v: 7,    fmt: v => v < 3 ? 'circle' : String(v)},
-  round:   {g: 'Lens', label: 'Blade curve', min: 0,  max: 1,    step: 0.01,  v: 0.35},
-  cat:     {g: 'Lens', label: 'Cat eye',   min: 0,    max: 1.2,  step: 0.01,  v: 0.45},
-  sa:      {g: 'Lens', label: 'Sph. aberr', min: -0.8, max: 0.8, step: 0.01,  v: 0.3},
-  chroma:  {g: 'Lens', label: 'LoCA',      min: 0,    max: 0.15, step: 0.005, v: 0.025},
-  white:   {g: 'Lens', label: 'Highlights', min: 1,   max: 40,   step: 0.5,   v: 10,   fmt: v => '×' + v.toFixed(1)},
-  vig:     {g: 'Lens', label: 'Vignette',  min: 0,    max: 1,    step: 0.01,  v: 1},
-  samples: {g: 'Lens', label: 'Samples',   min: 16,   max: 192,  step: 8,     v: 96,   fmt: v => String(v)},
+  lens:    {g: 'Camera', label: 'FOV',     min: 10,   max: 85,   step: 1,     v: 26,   fmt: v => v + 'mm'},   // 相機的等效焦距：只用來算視角（偵測到超廣角時自動設 13）
+  white:   {g: 'Camera', label: 'Highlights', min: 1,  max: 40,   step: 0.5,   v: 10,   fmt: v => '×' + v.toFixed(1)},   // 從畫面還原過曝亮度的倍數（泡泡反射用）
   size:    {g: 'Bubble', label: 'Size',    min: 0.4,  max: 1.4,  step: 0.01,  v: 1,  fmt: v => v.toFixed(2) + '×'},
   thick:   {g: 'Bubble', label: 'Film',    min: 0.4,  max: 4,    step: 0.01,  v: 0.5,  fmt: v => v.toFixed(2) + '×'},
   flow:    {g: 'Bubble', label: 'Swirl',   min: 0,    max: 3,    step: 0.01,  v: 1.45},
@@ -140,7 +129,7 @@ const CFG = {
   trig:    {g: 'Breath', label: 'Trigger', min: 4,    max: 30,   step: 0.5,   v: 12,   fmt: v => v.toFixed(1) + 'dB'},
   range:   {g: 'Breath', label: 'Range',   min: 10,   max: 50,   step: 0.5,   v: 28,   fmt: v => v.toFixed(0) + 'dB'},
 };
-for (const [k, o] of Object.entries(CFG)) { const x = parseFloat(Q.get(k)); if (Number.isFinite(x)) o.v = clamp(x, o.min, o.max); }
+for (const [k, o] of Object.entries(CFG)) { const x = parseFloat(Q.get(k)); if (Number.isFinite(x)) { o.v = clamp(x, o.min, o.max); o.fromUrl = true; } }
 
 if (!gl) fatal('WebGL2 is not available on this browser.');
 function fatal(msg) {
@@ -189,89 +178,15 @@ vec3 compressL(vec3 L){
 const VS_FULL = `#version 300 es
 in vec2 p; void main(){ gl_Position = vec4(p, 0.0, 1.0); }`;
 
-/* ---- 0. 預先濾波：在「還原過的線性亮度」裡把相機畫面縮成 k×k 一格的平均
-   k ≈ 取樣點之間的距離 → 每個取樣點代表一小塊面積，點光源才會散成實心的光斑（不然會是一顆顆的點）。
-   一定要在線性亮度裡平均：先平均再還原，高光的能量會不見。 */
-const FS_PRE = `#version 300 es
-precision highp float;
-out vec4 o;
-${COMMON}
-uniform sampler2D uCam;
-uniform int uK, uLog;
-void main(){
-  ivec2 sz = textureSize(uCam, 0), base = ivec2(gl_FragCoord.xy) * uK;
-  vec3 acc = vec3(0.0);
-  for (int y = 0; y < 8; y++) { if (y >= uK) break;
-    for (int x = 0; x < 8; x++) { if (x >= uK) break;
-      acc += expandL(toLin(texelFetch(uCam, min(base + ivec2(x, y), sz - 1), 0).rgb)); } }
-  acc /= float(uK * uK);
-  o = uLog == 1 ? vec4((log2(max(acc, vec3(1e-5))) + 14.0) / 20.0, 1.0) : vec4(acc, 1.0);
-}`;
-
-/* ---- 1. 背景失焦：每個像素收集「光圈形狀」範圍內的光（gather 卷積） ----
-   薄透鏡：CoC 直徑 c = f² / (N (S1 − f)) · |S2 − S1| / S2
-   核心不是高斯，而是光圈本身的形狀（點光源經過失焦 = 一個被放大的光圈影子）：
-   ・葉片：正 n 邊形，可往圓形彎（Blade curve）
-   ・貓眼：越靠畫面邊緣，出瞳被鏡筒切掉一塊 → 兩個圓的交集；被切掉的面積也就是機械暈影
-   ・球面像差：光斑邊緣比中間亮（肥皂泡散景）
-   ・軸向色差：R/G/B 焦點不同 → 三個通道的光圈大小略不同 → 光斑邊緣帶色
-   取樣點：Vogel 螺旋（黃金角），在光圈內均勻分布 */
-const FS_BLUR = `#version 300 es
-precision highp float;
-out vec4 o;
-${COMMON}
-uniform sampler2D uCam, uPre;
-uniform vec2 uCamPx, uBufPx, uPreScale;
-uniform int uPreMode;        // 0 直接讀相機，1 讀預先濾波（浮點），2 讀預先濾波（log 存在 8-bit）
-uniform vec4 uMap;           // 緩衝區 uv → 相機 uv
-uniform float uR;            // 最大通道的 CoC 半徑（相機畫面 px）
-uniform vec3 uChan;          // 各通道 CoC 相對大小
-uniform float uBlades, uRound, uRot, uCat, uSA, uVig;
-uniform int uN;
-const float GOLDEN = 2.39996323;
-void main(){
-  vec2 uv = gl_FragCoord.xy / uBufPx;
-  vec2 vuv = uMap.xy + uv * uMap.zw;
-  vec2 p = (vuv - 0.5) * uCamPx * vec2(1.0, -1.0) / (0.5 * length(uCamPx));   // 離畫面中心的位置，角落 = 1
-  vec2 cat = -p * uCat;                                                        // 鏡筒那個圓的圓心（光圈單位）
-  float dc = min(length(cat), 2.0);
-  float area = (2.0 * acos(dc * 0.5) - 0.5 * dc * sqrt(4.0 - dc * dc)) / PI;   // 兩個單位圓交集 / 圓面積
-  float vig = mix(1.0, area, uVig);
-  if (uR < 0.5) { o = vec4(toSrgb(compressL(expandL(toLin(texture(uCam, vuv).rgb)) * vig)), 1.0); return; }
-  float N = float(uN);
-  float seg = uBlades >= 3.0 ? TAU / uBlades : 0.0;
-  vec2 px = vec2(uR) / uCamPx * vec2(1.0, -1.0);
-  vec3 acc = vec3(0.0), wsum = vec3(0.0);
-  for (int i = 0; i < 256; i++) {
-    if (i >= uN) break;
-    float fi = float(i);
-    float rr = sqrt((fi + 0.5) / N);
-    float a = fi * GOLDEN;
-    vec2 u = rr * vec2(cos(a), sin(a));
-    float lim = 1.0;
-    if (seg > 0.0) { float ph = mod(a + uRot, seg) - 0.5 * seg; lim = mix(cos(0.5 * seg) / cos(ph), 1.0, uRound); }
-    vec3 lr = rr / uChan;                                              // 這個點在各通道光圈裡的相對半徑
-    vec3 inA = 1.0 - smoothstep(lim - 0.07, lim + 0.01, lr);           // 葉片多邊形
-    vec3 dC = vec3(length(u / uChan.r - cat), length(u / uChan.g - cat), length(u / uChan.b - cat));
-    vec3 inC = 1.0 - smoothstep(0.93, 1.01, dC);                       // 貓眼
-    vec3 w = inA * inC * max(1.0 + uSA * (2.0 * lr * lr - 1.0), 0.0);  // 球面像差：亮度隨半徑變（平均不變）
-    vec2 su = vuv + u * px;
-    vec3 L = uPreMode == 0 ? expandL(toLin(textureLod(uCam, su, 0.0).rgb))
-           : uPreMode == 1 ? textureLod(uPre, su * uPreScale, 0.0).rgb
-           : exp2(textureLod(uPre, su * uPreScale, 0.0).rgb * 20.0 - 14.0);
-    acc += L * w; wsum += w;
-  }
-  float nz = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
-  o = vec4(toSrgb(compressL(acc / max(wsum, vec3(1e-4)) * vig)) + (nz - 0.5) / 255.0, 1.0);
-}`;
-
-/* ---- 2. 主畫面：失焦背景 + 清楚的泡泡（不做反鋸齒） ---- */
+/* ---- 主畫面：相機畫面 + 清楚的泡泡（不做反鋸齒） ---- */
 const FS_MAIN = `#version 300 es
 precision highp float;
 out vec4 o;
 ${COMMON}
 #define MAXB ${MAXB}
 uniform vec2 uRes, uTan, uCamPx, uCamTan;
+uniform vec4 uMap;           // 螢幕 uv → 相機 uv（填滿裁切）
+uniform float uBgCam;        // 1：背景是相機畫面；0：開場的背景貼圖
 uniform float uCamZ, uMirror, uMaxLod, uTime, uThick, uFlow, uCenter, uEdge, uBehind, uVivid, uLight;
 uniform sampler2D uBg, uCam, uBub;
 uniform int uN;
@@ -469,7 +384,7 @@ void main(){
   vec2 uv = gl_FragCoord.xy / uRes;
   vec3 rd = normalize(vec3((uv * 2.0 - 1.0) * uTan, -1.0));
   vec3 ro = vec3(0.0, 0.0, uCamZ);
-  vec3 bg = expandL(toLin(texture(uBg, uv).rgb));
+  vec3 bg = expandL(toLin((uBgCam > 0.5 ? texture(uCam, uMap.xy + uv * uMap.zw) : texture(uBg, uv)).rgb));
   vec3 amb = expandL(toLin(textureLod(uCam, vec2(0.5), uMaxLod).rgb));
   gStudio = uLight * mix(1.6, 0.3, smoothstep(0.01, 0.16, dot(amb, vec3(0.2126, 0.7152, 0.0722))));   // 自動曝光：畫面越暗增益越高
   float pxAng = 2.0 * uTan.y / uRes.y, texAng = 2.0 * uCamTan.y / uCamPx.y;
@@ -529,12 +444,10 @@ function program(vs, fs, names) {
   const u = {}; for (const n of names) u[n] = gl.getUniformLocation(p, n);
   return {p, u};
 }
-let PB, PM, PMI, PP, PI;
+let PM, PMI, PI;
 try {
-  PP = program(VS_FULL, FS_PRE, ['uKnee', 'uWhite', 'uCam', 'uK', 'uLog']);
-  PB = program(VS_FULL, FS_BLUR, ['uKnee', 'uWhite', 'uCam', 'uPre', 'uPreScale', 'uPreMode', 'uCamPx', 'uBufPx', 'uMap', 'uR', 'uChan', 'uBlades', 'uRound', 'uRot', 'uCat', 'uSA', 'uVig', 'uN']);
   PM = program(VS_FULL, FS_MAIN, ['uKnee', 'uWhite', 'uRes', 'uTan', 'uCamPx', 'uCamTan', 'uCamZ', 'uMirror', 'uMaxLod', 'uTime', 'uThick', 'uFlow',
-    'uCenter', 'uEdge', 'uBehind', 'uVivid', 'uLight', 'uBg', 'uCam', 'uBub', 'uN', 'uLambda', 'uW']);
+    'uCenter', 'uEdge', 'uBehind', 'uVivid', 'uLight', 'uBg', 'uCam', 'uBub', 'uN', 'uLambda', 'uW', 'uMap', 'uBgCam']);
   PI = program(VS_INK, FS_INK, ['uRes', 'uPt']);
   PMI = program(VS_MIST, FS_MIST, ['uKnee', 'uWhite', 'uRes', 'uTan', 'uCamZ', 'uMaxLod', 'uCam', 'uLight']);
 } catch (e) { console.error(e); fatal('Shader error: ' + e.message); }
@@ -545,7 +458,7 @@ const vaoFull = gl.createVertexArray();
 gl.bindVertexArray(vaoFull);
 gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
 gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-for (const P of [PP, PB, PM]) { const l = gl.getAttribLocation(P.p, 'p'); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, 2, gl.FLOAT, false, 0, 0); }
+for (const P of [PM]) { const l = gl.getAttribLocation(P.p, 'p'); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, 2, gl.FLOAT, false, 0, 0); }
 // 水霧
 const vaoMist = gl.createVertexArray();
 gl.bindVertexArray(vaoMist);
@@ -576,7 +489,7 @@ gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
 gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.MIRRORED_REPEAT);
 gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.MIRRORED_REPEAT);
 gl.generateMipmap(gl.TEXTURE_2D);
-// 失焦後的背景
+// 開場的背景（黑底＋「歕」）
 const bgTex = gl.createTexture();
 gl.bindTexture(gl.TEXTURE_2D, bgTex);
 gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255]));
@@ -584,30 +497,6 @@ gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
 gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
 gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
 gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-const bgFbo = gl.createFramebuffer();
-gl.bindFramebuffer(gl.FRAMEBUFFER, bgFbo);
-gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, bgTex, 0);
-gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-// 預先濾波的貼圖：能畫浮點就用 RGBA16F（線性），不行就用 8-bit 存 log2
-const FLOAT_RT = !!(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'));
-const preTex = gl.createTexture(), preFbo = gl.createFramebuffer();
-let preMode = 0, preK = 1, preW = 0, preH = 0, preLog = !FLOAT_RT || Q.has('logpre');   // ?logpre 測試 8-bit 備案
-function allocPre(w, h) {
-  gl.bindTexture(gl.TEXTURE_2D, preTex);
-  if (!preLog) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
-  else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-  const f = preLog ? gl.NEAREST : gl.LINEAR;     // log 值不能線性內插（會變成幾何平均）
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, f);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, f);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  gl.bindFramebuffer(gl.FRAMEBUFFER, preFbo);
-  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, preTex, 0);
-  const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
-  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-  if (!ok && !preLog) { preLog = true; return allocPre(w, h); }
-  preW = w; preH = h;
-}
 // 泡泡資料（RGBA32F，每顆 6 個 texel）
 const bubTex = gl.createTexture();
 gl.bindTexture(gl.TEXTURE_2D, bubTex);
@@ -635,9 +524,9 @@ setCool(CFG.cool.v);
 const KNEE = 0.55;
 
 /* ================================== 相機與畫面幾何 ================================== */
-let source = null, srcW = 0, srcH = 0, mirror = false, newFrame = false, maxLod = 0, bgDirty = true;
+let source = null, srcW = 0, srcH = 0, mirror = false, newFrame = false, maxLod = 0;
 const hasRVFC = 'requestVideoFrameCallback' in HTMLVideoElement.prototype;
-const VIEW = {tx: 0.3, ty: 0.6, ctx: 0.39, cty: 0.69, camZ: 6, map: [0, 1, 1, -1], bufW: 1, bufH: 1};
+const VIEW = {tx: 0.3, ty: 0.6, ctx: 0.39, cty: 0.69, camZ: 6, map: [0, 1, 1, -1]};
 
 // 相機視角：等效焦距 f 對應 36mm 寬的畫面長邊 → tan(半視角) = 18 / f
 // 螢幕顯示相機畫面的「填滿裁切」部分；渲染泡泡的虛擬相機跟真實鏡頭同一個視角 → 反射與背景接得起來
@@ -652,21 +541,8 @@ function layout() {
   Object.assign(VIEW, {tx, ty, ctx, cty, map: [0.5 - 0.5 * sx * mx, 0.5 + 0.5 * sy, sx * mx, -sy]});
   // 不管鏡頭多廣，泡泡出生的那個深度上，畫面短邊的一半 ≈ 1.27（看起來一樣大）
   VIEW.camZ = 1.4 + 1.27 / Math.min(tx, ty);
-  // 失焦緩衝區：CSS 像素，但不超過畫面上相機實際的像素數
-  VIEW.bufW = Math.max(1, Math.round(Math.min(W, w * sx)));
-  VIEW.bufH = Math.max(1, Math.round(Math.min(H, h * sy)));
-  gl.bindTexture(gl.TEXTURE_2D, bgTex);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, VIEW.bufW, VIEW.bufH, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-  bgDirty = true;
   if (typeof drawSplashBg === 'function') drawSplashBg();
 }
-// 薄透鏡 CoC 直徑（相機畫面 px）
-function cocPx() {
-  const f = CFG.lens.v, N = CFG.fnum.v, S1 = CFG.focus.v * 1000, S2 = CFG.scene.v * 1000;
-  const cmm = f * f / (N * Math.max(S1 - f, 1)) * Math.abs(S2 - S1) / S2;   // 在 36mm 寬的畫面上
-  return cmm / 36 * Math.max(srcW || 1280, srcH || 720);
-}
-
 function uploadSource() {
   if (!source) return false;
   if (source === video) { if (video.readyState < 2) return false; if (hasRVFC && !newFrame) return false; }
@@ -681,55 +557,45 @@ function uploadSource() {
   if (w !== srcW || h !== srcH) { srcW = w; srcH = h; maxLod = Math.floor(Math.log2(Math.max(w, h))); layout(); }
   return true;
 }
-
-function renderBlur() {
-  const c = cocPx(), ch = CFG.chroma.v, N = Math.round(CFG.samples.v * quality.sampleScale);
-  // 取樣點間距 ≈ R √(π/N)（相機 px）→ 預先濾波的格子大小
-  let k = clamp(Math.round(0.5 * c * Math.sqrt(Math.PI / N)), 1, 8);
-  if (preLog && k > 1) k = Math.min(8, k + 1);        // 8-bit 備案只能最近鄰取樣 → 格子大一點比較不會有顆粒
-  preMode = 0;
-  if (k > 1 && c >= 1) {
-    const w = Math.ceil(srcW / k), h = Math.ceil(srcH / k);
-    if (w !== preW || h !== preH || k !== preK) { preK = k; allocPre(w, h); }
-    gl.bindFramebuffer(gl.FRAMEBUFFER, preFbo);
-    gl.viewport(0, 0, preW, preH);
-    gl.useProgram(PP.p); gl.bindVertexArray(vaoFull);
-    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, camTex);
-    gl.uniform1i(PP.u.uCam, 0); gl.uniform1i(PP.u.uK, k); gl.uniform1i(PP.u.uLog, preLog ? 1 : 0);
-    gl.uniform1f(PP.u.uKnee, KNEE); gl.uniform1f(PP.u.uWhite, CFG.white.v);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-    preMode = preLog ? 2 : 1;
+// 最廣角的後鏡頭：拿到權限後才看得到鏡頭名稱
+//  1. 有獨立的超廣角鏡頭（iPhone「Back Ultra Wide Camera／後置超廣角相機」、部分 Android）就換過去
+//  2. 沒有的話，鏡頭支援 zoom 而且最小值 < 1（iOS 多鏡頭虛擬相機、部分 Android）→ 拉到最小
+//  3. 都沒有就用原本的主鏡頭
+const camInfo = {label: '', wide: false, zoom: 1};
+async function widest(stream, size) {
+  const track = stream.getVideoTracks()[0];
+  const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+  const uw = devs.find(d => /ultra[\s-]?wide|超廣角|超广角|超広角/i.test(d.label));
+  if (uw && uw.deviceId && uw.deviceId !== track.getSettings?.().deviceId) {
+    track.stop();
+    try {
+      const s2 = await navigator.mediaDevices.getUserMedia({audio: false, video: {deviceId: {exact: uw.deviceId}, ...size}});
+      Object.assign(camInfo, {label: uw.label, wide: true, zoom: 1});
+      return s2;
+    } catch (e) {
+      console.warn('ultra wide failed', e);
+      return navigator.mediaDevices.getUserMedia({audio: false, video: {facingMode: {ideal: 'environment'}, ...size}});
+    }
   }
-  gl.bindFramebuffer(gl.FRAMEBUFFER, bgFbo);
-  gl.viewport(0, 0, VIEW.bufW, VIEW.bufH);
-  gl.useProgram(PB.p);
-  gl.bindVertexArray(vaoFull);
-  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, camTex);
-  gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, preTex);
-  const u = PB.u;
-  gl.uniform1i(u.uCam, 0); gl.uniform1i(u.uPre, 3); gl.uniform1i(u.uPreMode, preMode);
-  gl.uniform2f(u.uPreScale, srcW / (preK * preW || 1), srcH / (preK * preH || 1));
-  gl.uniform1f(u.uKnee, KNEE); gl.uniform1f(u.uWhite, CFG.white.v);
-  gl.uniform2f(u.uCamPx, srcW, srcH); gl.uniform2f(u.uBufPx, VIEW.bufW, VIEW.bufH);
-  gl.uniform4fv(u.uMap, VIEW.map);
-  gl.uniform1f(u.uR, 0.5 * c);
-  gl.uniform3f(u.uChan, 1 - ch, 1, 1 - ch);             // 背景在焦點後面：綠光的模糊圈最大 → 光斑外緣偏綠
-  gl.uniform1f(u.uBlades, CFG.blades.v); gl.uniform1f(u.uRound, CFG.round.v); gl.uniform1f(u.uRot, 0.3);
-  gl.uniform1f(u.uCat, CFG.cat.v); gl.uniform1f(u.uSA, CFG.sa.v); gl.uniform1f(u.uVig, CFG.vig.v);
-  gl.uniform1i(u.uN, N);
-  gl.drawArrays(gl.TRIANGLES, 0, 3);
-  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  camInfo.label = track.label;
+  const caps = track.getCapabilities?.() || {};
+  if (caps.zoom && caps.zoom.min < 1) {
+    try { await track.applyConstraints({advanced: [{zoom: caps.zoom.min}]}); Object.assign(camInfo, {wide: true, zoom: caps.zoom.min}); } catch (e) {}
+  }
+  return stream;
 }
-
 async function startCamera() {
   if (!navigator.mediaDevices?.getUserMedia) throw new Error('getUserMedia unsupported');
   const cw = parseInt(Q.get('camw'), 10) || 1280, chh = parseInt(Q.get('camh'), 10) || 720;   // ?camw/?camh 只給測試用
-  const stream = await navigator.mediaDevices.getUserMedia({audio: false, video: {
-    facingMode: {ideal: 'environment'}, width: {ideal: cw}, height: {ideal: chh}}});
+  const size = {width: {ideal: cw}, height: {ideal: chh}};
+  let stream = await navigator.mediaDevices.getUserMedia({audio: false, video: {facingMode: {ideal: 'environment'}, ...size}});
+  try { stream = await widest(stream, size); } catch (e) { console.warn(e); }
   video.srcObject = stream;
   await video.play().catch(() => {});
   const st = stream.getVideoTracks()[0]?.getSettings?.() || {};
   mirror = st.facingMode === 'user';
+  // 視角：超廣角約等效 13mm；用 zoom 拉廣的話 = 26mm × zoom
+  if (!CFG.lens.fromUrl) { CFG.lens.v = camInfo.wide ? Math.round(26 * (camInfo.zoom < 1 ? camInfo.zoom : 0.5)) : 26; CFG.lens.el && (CFG.lens.el.value = CFG.lens.v, CFG.lens.el.dispatchEvent(new Event('input'))); }
   source = video; newFrame = true;
   if (hasRVFC) { const cb = () => { newFrame = true; video.requestVideoFrameCallback(cb); }; video.requestVideoFrameCallback(cb); }
   layout();
@@ -791,7 +657,7 @@ addEventListener('keydown', e => {
   if (e.key === 't' || e.key === 'T') togglePanel();
 });
 addEventListener('keyup', e => { if (KEY[e.key]) keyS = 0; });
-function demoBreath(t) { const u = t % 11; return u < 3.5 ? 0.25 : u < 4.6 ? 0 : u < 7 ? 0.6 : u < 8.1 ? 0 : u < 9.3 ? 0.95 : 0; }
+function demoBreath(t) { const u = t % 12; return u < 3.5 ? 0.25 : u < 4.6 ? 0 : u < 7 ? 0.68 : u < 8.1 ? 0 : u < 9.3 ? 0.95 : 0; }
 
 /* ================================== 泡泡的物理 ==================================
    一次只吹一顆：吹嘴上那顆離開之後，才開始下一顆。吹多久長多大，越用力長越快。
@@ -799,7 +665,7 @@ function demoBreath(t) { const u = t % 11; return u < 3.5 ? 0.25 : u < 4.6 ? 0 :
    吹嘴上正在長大的那顆推不動（被吹嘴固定住），其他泡泡被它往上、左、右擠出畫面。 */
 const bubbles = [], drops = [];
 let growers = [];
-const S = {t: 0, t0: 0, breath: 0, prev: 0, ds: 0, gap: 1, turb: 0.12};
+const S = {t: 0, t0: 0, breath: 0, prev: 0, ds: 0, gap: 1, turb: 0.12, sMode: 0, softUsed: false, spawnAcc: 0};
 const MODES = ['a2', 'b2', 'a3', 'a4'];
 // Lamb (1932)：兩種流體間的球形界面，第 l 個模態 ω² = σ'(l−1)l(l+1)(l+2) / (R³(ρi(l+1) + ρo l))
 // 肥皂泡內外都是空氣、膜有兩個表面 → ω_l ∝ √((l−1)l(l+1)(l+2)/(2l+1)) · R^(−3/2)  → 1 : 1.89 : 2.89
@@ -814,7 +680,7 @@ const lightness = r => clamp(Math.pow(0.35 / (r + 0.05), 0.8), 0.4, 2.6);
 function makeBubble(x, y, state) {
   return {state, x, y, z: Z0, vx: 0, vy: 0, vz: 0, r: 0.03, vol: 4 / 3 * Math.PI * 0.03 ** 3, seed: rand(), age: 0,
     life: CFG.life.v * lerp(0.75, 1.25, rand()), U: [0, -1, 0.3], V: [1, 0, 0],
-    m: {a2: 0, b2: 0, a3: 0, a4: 0}, mv: {a2: 0, b2: 0, a3: 0, a4: 0}, pinch: 0, pinchDur: 0.2, pop: null, thin: 1,
+    m: {a2: 0, b2: 0, a3: 0, a4: 0}, mv: {a2: 0, b2: 0, a3: 0, a4: 0}, pinch: 0, pinchDur: 0.2, pop: null, thin: 1, rCap: Infinity, solo: false,
     look: {tilt: lerp(-0.22, 0.22, rand()), egg: lerp(-0.07, 0.13, rand()), pear: lerp(0.5, 1.2, rand()),
       flat: lerp(-0.11, 0.11, rand()), waist: lerp(-0.04, 0.05, rand()), spin: lerp(-1, 1, rand()),
       wobA: lerp(0.5, 1.9, rand()), wobF: lerp(0.65, 1.45, rand())}};
@@ -826,7 +692,7 @@ function spawn() {
     bubbles.splice(k, 1);
   }
   const [hx, hy] = half(Z0);
-  const b = makeBubble(lerp(-0.2, 0.2, rand()) * hx, -hy, 'grow');
+  const b = makeBubble(lerp(-0.3, 0.3, rand()) * hx, -hy, 'grow');
   b.x0 = b.x;
   bubbles.push(b);
   return b;
@@ -874,19 +740,34 @@ function air(x, y, t) {
 function updateBlow(dt, s) {
   S.ds = clamp((s - S.prev) / Math.max(dt, 1e-3), -8, 8); S.prev = s;
   S.gap = s > 0.02 ? 0 : S.gap + dt;
-  growers = bubbles.filter(b => b.state === 'grow' && !b.pop);
-  const g = growers.find(b => !b.pinch);
+  if (S.gap > 0.3) S.softUsed = false;
+  S.sMode += (s - S.sMode) * Math.min(1, dt * (s > S.sMode ? 3 : 2));
+  growers = bubbles.filter(b => b.state === 'grow' && !b.pinch && !b.pop);
   if (s > 0.02) {
-    if (!growers.length) spawn();
-    if (g) {
-      // 麥克風的聲壓比 → 氣流速度 U（相對值）；吹進去的空氣量 Q ∝ U。體積守恆：dV = Q dt → r = ∛(3V/4π)
-      const U = 10 ** (1.4 * s), rMax = lerp(1.05, 1.3, g.seed) * CFG.size.v;
-      const q = 0.9 * U * (0.65 + 0.35 * wav(g.age * 4.1 * g.look.wobF, g.seed)) * (1 + 0.15 * Math.max(0, S.ds));
-      g.vol += Math.max(0, q) * dt;
-      g.r = Math.cbrt(3 * g.vol / (4 * Math.PI));
-      if (g.r >= rMax) { g.r = rMax; g.vol = 4 / 3 * Math.PI * g.r ** 3; startPinch(g); }
+    // 輕吹：一口氣一顆，吹多久長多大；中等：同時 3 顆；用力：同時最多 9 顆、很快就脫離（一串小泡泡）
+    const strong = S.sMode > 0.75, soft = S.sMode <= 0.6, want = strong ? 9 : soft ? 1 : 3;
+    S.spawnAcc = Math.min(S.spawnAcc + (strong ? 45 : 16) * dt, 2);
+    if (growers.length < want && S.spawnAcc >= 1 && !(soft && S.softUsed)) {
+      const b = spawn();
+      if (b) { growers.push(b); S.spawnAcc -= 1; b.solo = soft; if (soft) S.softUsed = true; }
     }
-  } else if (g && S.gap > 0.15) { if (g.r > 0.1) startPinch(g); else g.state = 'gone'; }
+    // 麥克風的聲壓比 → 氣流速度 U（相對值）；吹進去的空氣量 Q ∝ U，平均分給正在長的泡泡
+    const U = 10 ** (1.4 * s), qEach = 0.9 * U / Math.max(1, growers.length);
+    for (const b of growers) {
+      const rMax = lerp(1.05, 1.3, b.seed) * CFG.size.v;
+      // 脫離半徑：氣流拖曳 ∝ ρU²r² 對抗膜在吹嘴上的附著 → r ∝ U^(−3/2)。越用力越早脫離、越小
+      const rDet = Math.min(rMax, 0.16 * CFG.size.v * Math.pow(21.4 / U, 1.5) * lerp(0.72, 1.28, b.seed));
+      if (!(b.solo && soft)) b.rCap = Math.min(b.rCap, rDet);
+      const target = Math.min(rMax, b.rCap);
+      // 體積守恆：dV = Q dt → r = ∛(3V/4π)，越大長越慢
+      const q = qEach * (0.65 + 0.35 * wav(b.age * 4.1 * b.look.wobF, b.seed)) * (1 + 0.15 * Math.max(0, S.ds));
+      b.vol += Math.max(0, q) * dt;
+      b.r = Math.cbrt(3 * b.vol / (4 * Math.PI));
+      if (b.r >= target) { b.r = target; b.vol = 4 / 3 * Math.PI * b.r ** 3; startPinch(b); }
+    }
+  } else if (S.gap > 0.15) {
+    for (const b of growers) { if (b.r > 0.1) startPinch(b); else b.state = 'gone'; }
+  }
 }
 
 function popMist(b, ang, rimSpeed, n) {
@@ -960,7 +841,7 @@ function updateBubbles(dt, s) {
         const p = smooth(0, b.pinchDur, b.pinch);
         tgt.a2 = lerp(tgt.a2, 0.16 * sk, p); tgt.a3 = lerp(tgt.a3, -0.14 * sk, p); tgt.a4 = lerp(tgt.a4, 0.02 * sk, p);
         b.y += 0.6 * b.r * dt / b.pinchDur;
-        if (b.pinch >= b.pinchDur) release(b, Math.max(s, 0.05));
+        if (b.pinch >= b.pinchDur) release(b, Math.max(S.sMode, s, 0.05));
       } else {
         b.x += (wav(A * 1.7, b.seed) * 0.05 * s - 0.6 * (b.x - b.x0)) * dt;
         b.y = -hy + b.r * 0.72;                                  // 一半埋在畫面下緣（吹嘴在下面）
@@ -993,8 +874,12 @@ function updateBubbles(dt, s) {
     if (d >= (a.r + b.r) * 1.5) continue;
     const n3 = [dx / d, dy / d, 0], minD = (a.r * radialJS(a, n3) + b.r * radialJS(b, [-n3[0], -n3[1], 0])) * 1.03;
     if (d >= minD) continue;
+    if (a.state === 'grow' && b.state === 'grow') {   // 吹嘴上的兩顆：只能左右互相擠開
+      const ox = (minD - d) * Math.sign(dx || 1) * 0.5;
+      a.x -= ox; a.x0 -= ox; b.x += ox; b.x0 += ox;
+      continue;
+    }
     const ia = a.state === 'grow' ? 0 : 1 / (a.r * a.r + 0.02), ib = b.state === 'grow' ? 0 : 1 / (b.r * b.r + 0.02);
-    if (ia + ib === 0) continue;
     const nx = dx / d, ny = dy / d, over = minD - d, wa = ia / (ia + ib), wb = ib / (ia + ib);
     a.x -= nx * over * wa; a.y -= ny * over * wa; b.x += nx * over * wb; b.y += ny * over * wb;
     if (it === 0) {   // 被擠開的速度：之後會自己繼續滑出去
@@ -1205,17 +1090,18 @@ function drawInk() {
 }
 
 // 調參面板
-const panel = $('panel'); let cocOut = null;
+const panel = $('panel'); let camOut = null;
 {
   let g = '';
   for (const [k, o] of Object.entries(CFG)) {
     if (o.g !== g) { g = o.g; const h = document.createElement('h3'); h.textContent = g; panel.append(h);
-      if (g === 'Lens') { cocOut = document.createElement('div'); cocOut.className = 'read'; panel.append(cocOut); } }
+      if (g === 'Camera') { camOut = document.createElement('div'); camOut.className = 'read'; panel.append(camOut); } }
     const row = document.createElement('label'), l = document.createElement('span'), r = document.createElement('input'), out = document.createElement('output');
     l.textContent = o.label; r.type = 'range'; Object.assign(r, {min: o.min, max: o.max, step: o.step, value: o.v});
     const f = o.fmt || (v => v.toFixed(2));
     out.textContent = f(o.v);
-    r.addEventListener('input', () => { o.v = parseFloat(r.value); out.textContent = f(o.v); if (k === 'cool') setCool(o.v); if (o.g === 'Lens') { bgDirty = true; if (k === 'lens') layout(); } });
+    r.addEventListener('input', () => { o.v = parseFloat(r.value); out.textContent = f(o.v); if (k === 'cool') setCool(o.v); if (k === 'lens') layout(); });
+    o.el = r;
     row.append(l, r, out); panel.append(row);
   }
   const row = document.createElement('div'); row.className = 'row';
@@ -1228,7 +1114,7 @@ const panel = $('panel'); let cocOut = null;
 function togglePanel() { if (entered) panel.hidden = !panel.hidden; }
 
 /* ================================== 畫面大小與效能 ================================== */
-const quality = {dprCap: 3, sampleScale: 1, slow: 0, last: 0};
+const quality = {dprCap: 3, slow: 0, last: 0};
 function watchSpeed(now) {
   if (Q.has('fixq')) return;           // 測試用：不要自動降解析度
   if (quality.last) {
@@ -1237,7 +1123,6 @@ function watchSpeed(now) {
     if (quality.slow > 45) {
       quality.slow = 0;
       if (quality.dprCap > 1) { quality.dprCap = quality.dprCap > 2 ? 2 : quality.dprCap > 1.5 ? 1.5 : 1; }
-      else if (quality.sampleScale > 0.5) { quality.sampleScale = Math.max(0.5, quality.sampleScale - 0.25); bgDirty = true; }
     }
   }
   quality.last = now;
@@ -1264,8 +1149,7 @@ function frame(now) {
   lastT = now;
   if (mic) readMic(dt);
   if (!window.__frozen) step(dt);
-  if (uploadSource()) bgDirty = true;
-  if (bgDirty && srcW) { renderBlur(); bgDirty = false; }
+  uploadSource();
 
   // 泡泡資料
   const n = Math.min(bubbles.length, MAXB);
@@ -1303,6 +1187,7 @@ function frame(now) {
   gl.uniform1f(u.uCenter, CFG.center.v); gl.uniform1f(u.uEdge, CFG.edge.v); gl.uniform1f(u.uBehind, CFG.behind.v);
   gl.uniform1f(u.uVivid, CFG.vivid.v); gl.uniform1f(u.uLight, CFG.light.v);
   gl.uniform1i(u.uN, n);
+  gl.uniform4fv(u.uMap, VIEW.map); gl.uniform1f(u.uBgCam, srcW ? 1 : 0);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 
   const nd = Math.min(drops.length, MAXP);
@@ -1326,10 +1211,7 @@ function frame(now) {
   }
   drawInk();
   gl.bindVertexArray(null);
-  if (cocOut && !panel.hidden) {
-    const c = cocPx(), L = Math.max(srcW, srcH) || 1;
-    cocOut.textContent = `CoC ⌀ ${c.toFixed(1)}px · ${(100 * c / L).toFixed(2)}% of frame · ${srcW}×${srcH}`;
-  }
+  if (camOut && !panel.hidden) camOut.textContent = `${camInfo.label || '—'}${camInfo.wide ? ' · wide' : ''}${camInfo.zoom < 1 ? ' · zoom ' + camInfo.zoom : ''} · ${srcW}×${srcH}`;
 }
 layout();
 requestAnimationFrame(frame);
@@ -1337,7 +1219,7 @@ requestAnimationFrame(frame);
 window.__paopao = {begin, bubbles, drops, S, CFG, VIEW, popAt, pop, setCool, ink, get src() { return [srcW, srcH]; }, get entered() { return entered; },
   popFront(minR) { const b = bubbles.filter(b => b.state === 'free' && !b.pop && b.r > minR).sort((a, c) => c.z - a.z)[0]; if (b) pop(b, [0.25, 0.35, 1]); return b ? [b.x, b.y, b.r] : null; },
   advance(sec) { for (let i = 0; i < sec * 60; i++) step(1 / 60); },          // 測試用：快轉模擬
-  freeze(on) { window.__frozen = on; }, set(k, v) { CFG[k].v = v; bgDirty = true; if (k === 'lens') layout(); if (k === 'cool') setCool(v); }};
+  freeze(on) { window.__frozen = on; }, set(k, v) { CFG[k].v = v; if (k === 'lens') layout(); if (k === 'cool') setCool(v); }, camInfo};
 </script>
 </body>
 </html>
