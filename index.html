@@ -583,28 +583,57 @@ function uploadSource() {
   return true;
 }
 // 最廣角的後鏡頭：拿到權限後才看得到鏡頭名稱
-//  1. 有獨立的超廣角鏡頭（iPhone「Back Ultra Wide Camera／後置超廣角相機」、部分 Android）就換過去
+//  1. 有獨立的「後置」超廣角鏡頭（iPhone／iPad Pro「Back Ultra Wide Camera／後置超廣角相機」、部分 Android）就換過去
+//     ※ iPad 有 Center Stage 的機種，前鏡頭也叫「Front Ultra Wide Camera／前置超廣角相機」，要排除
 //  2. 沒有的話，鏡頭支援 zoom 而且最小值 < 1（iOS 多鏡頭虛擬相機、部分 Android）→ 拉到最小
-//  3. 都沒有就用原本的主鏡頭
+//  3. 都沒有就用後置主鏡頭；拿到的是前鏡頭的話，換成名稱是後置的那顆
 const camInfo = {label: '', wide: false, zoom: 1};
+const RE_UW = /ultra[\s-]?wide|超廣角|超广角|超広角|초광각/i;
+const RE_FRONT = /front|前置|前面|前鏡頭|前镜头|インカメラ|전면/i;
+const RE_BACK = /back|rear|後置|后置|背面|後鏡頭|后镜头|environment|후면/i;
+const gum = video => navigator.mediaDevices.getUserMedia({audio: false, video});
+const isFront = t => t?.getSettings?.().facingMode === 'user' || RE_FRONT.test(t?.label || '');
+async function rearStream(size) {
+  // 先要求一定是後鏡頭（iPad 有時不理 ideal）；桌機沒有後鏡頭會失敗 → 退回 ideal
+  try { return await gum({facingMode: {exact: 'environment'}, ...size}); }
+  catch (e) { return gum({facingMode: {ideal: 'environment'}, ...size}); }
+}
+async function byId(id, size) {
+  const s = await gum({deviceId: {exact: id}, ...size});
+  if (isFront(s.getVideoTracks()[0])) { s.getTracks().forEach(t => t.stop()); throw new Error('front camera'); }
+  return s;
+}
 async function widest(stream, size) {
-  const track = stream.getVideoTracks()[0];
-  const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
-  const uw = devs.find(d => /ultra[\s-]?wide|超廣角|超广角|超広角/i.test(d.label));
-  if (uw && uw.deviceId && uw.deviceId !== track.getSettings?.().deviceId) {
+  let track = stream.getVideoTracks()[0];
+  const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput' && d.deviceId);
+  const cur = track.getSettings?.().deviceId;
+  const uws = devs.filter(d => RE_UW.test(d.label) && !RE_FRONT.test(d.label));
+  const uw = uws.find(d => RE_BACK.test(d.label)) || uws[0];
+  if (uw && uw.deviceId !== cur) {
     track.stop();
     try {
-      const s2 = await navigator.mediaDevices.getUserMedia({audio: false, video: {deviceId: {exact: uw.deviceId}, ...size}});
+      const s2 = await byId(uw.deviceId, size);
       Object.assign(camInfo, {label: uw.label, wide: true, zoom: 1});
       return s2;
     } catch (e) {
       console.warn('ultra wide failed', e);
-      return navigator.mediaDevices.getUserMedia({audio: false, video: {facingMode: {ideal: 'environment'}, ...size}});
+      stream = await rearStream(size); track = stream.getVideoTracks()[0];
+    }
+  } else if (uw) {
+    Object.assign(camInfo, {label: track.label, wide: true, zoom: 1});
+    return stream;
+  }
+  // 拿到的還是前鏡頭，但清單裡有名稱是後置的鏡頭 → 換過去
+  if (isFront(track)) {
+    const back = devs.find(d => RE_BACK.test(d.label) && !RE_FRONT.test(d.label) && d.deviceId !== cur);
+    if (back) {
+      try { const s3 = await byId(back.deviceId, size); track.stop(); stream = s3; track = s3.getVideoTracks()[0]; }
+      catch (e) { console.warn('back camera failed', e); }
     }
   }
   camInfo.label = track.label;
   const caps = track.getCapabilities?.() || {};
-  if (caps.zoom && caps.zoom.min < 1) {
+  if (caps.zoom && caps.zoom.min < 1 && !isFront(track)) {
     try { await track.applyConstraints({advanced: [{zoom: caps.zoom.min}]}); Object.assign(camInfo, {wide: true, zoom: caps.zoom.min}); } catch (e) {}
   }
   return stream;
@@ -613,7 +642,7 @@ async function startCamera() {
   if (!navigator.mediaDevices?.getUserMedia) throw new Error('getUserMedia unsupported');
   const cw = parseInt(Q.get('camw'), 10) || 1280, chh = parseInt(Q.get('camh'), 10) || 720;   // ?camw/?camh 只給測試用
   const size = {width: {ideal: cw}, height: {ideal: chh}};
-  let stream = await navigator.mediaDevices.getUserMedia({audio: false, video: {facingMode: {ideal: 'environment'}, ...size}});
+  let stream = await rearStream(size);
   try { stream = await widest(stream, size); } catch (e) { console.warn(e); }
   video.srcObject = stream;
   await video.play().catch(() => {});
