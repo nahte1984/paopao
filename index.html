@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <script>
   // Chiron GoRound TC（Figma 指定字體）：用 text= 只下載這頁用到的字
-  (() => { const t = '歕pûn sap-bûn pho Blow into the mic at the bottom of your phone to make a huge bubble. Camera Unavailable Use Device Image';
+  (() => { const t = '歕pûn sap-bûn pho Blow into the mic at the bottom of your phone to make a huge bubble. Camera Unavailable Use Device Image 0123456789';
     const l = document.createElement('link'); l.rel = 'stylesheet';
     l.href = 'https://fonts.googleapis.com/css2?family=Chiron+GoRound+TC:wght@200;300;900&display=swap&text=' + encodeURIComponent([...new Set(t)].join(''));
     document.head.appendChild(l); })();
@@ -34,6 +34,15 @@ canvas { position: fixed; inset: 0; display: block; width: 100vw; height: 100vh;
 #failA { top: calc(50% + 55.5px); font-size: 12px; font-weight: 900; line-height: normal; }
 #failB { top: calc(50% + 76.5px); font-size: 20px; font-weight: 300; line-height: normal; text-decoration: underline; text-underline-offset: 3px; }
 #splash.leaving #pun, #splash.leaving #how { opacity: 0; transition: opacity .35s; }
+
+/* ---- 計數器（Figma layouts-II 16:10、16:8）：三位數寬 49px，滿一千自動多一格（這套字每個數字都是 15px 寬）
+   這個元素只負責排版（位置、大小、樣式），本身看不見；實際畫在 WebGL 裡、泡泡的後面，泡泡經過時才會折射 ---- */
+#count {
+  opacity: 0;
+  position: fixed; left: 0; right: 0; top: calc(env(safe-area-inset-top, 0px) + 14px); width: max-content; margin: 0 auto;
+  height: 24px; padding: 0 2px; border-radius: 4px; background: rgba(0,0,0,.4); color: #fff; pointer-events: none;
+  font: 200 25px/23px "Chiron GoRound TC", "PingFang TC", "Noto Sans TC", sans-serif; font-variant-numeric: tabular-nums;
+}
 
 /* ---- 提示 ---- */
 #hint {
@@ -72,6 +81,7 @@ canvas { position: fixed; inset: 0; display: block; width: 100vw; height: 100vh;
   <p id="failB" hidden>Use Device Image</p>
   <input id="file" type="file" accept="image/*" hidden>
 </div>
+<div id="count" hidden>000</div>
 <div id="hint"></div>
 <div id="panel" hidden></div>
 
@@ -190,7 +200,8 @@ uniform vec2 uRes, uTan, uCamPx, uCamTan;
 uniform vec4 uMap;           // 螢幕 uv → 相機 uv（填滿裁切）
 uniform float uBgCam;        // 1：背景是相機畫面；0：開場的背景貼圖
 uniform float uCamZ, uMirror, uMaxLod, uTime, uThick, uFlow, uCenter, uEdge, uBehind, uVivid, uLight, uIor, uBgZ;   // uBgZ：背景平面的深度
-uniform sampler2D uBg, uCam, uBub;
+uniform sampler2D uBg, uCam, uBub, uCnt;
+uniform vec4 uCntR;          // 計數器在螢幕上的位置（uv：左下角 x, y、寬、高；寬 0 = 不畫）
 uniform int uN;
 uniform float uLambda[${NL}];
 uniform vec3 uW[${NL}];
@@ -358,6 +369,8 @@ vec2 holeMask(vec3 d, Bub b, float h){
 //  後膜：內部 → 空氣，refract(dIn, −n1, n)；出來的光走到後方的背景平面（z = uBgZ），再投影回鏡頭取樣
 //  → 中間放大、越靠邊越錯位；背景離泡泡越遠，錯位越大（貼在泡泡後面的字就像放大鏡）。
 //  後膜的位置本來就要找（後膜反射），只是改沿折射方向找，所以幾乎不多花效能。
+//  計數器比相機背景近：在泡泡後方 3 倍半徑處（跟開場的「歕」一樣，放大約 1.4 倍），太遠的話數字會被折射推出泡泡外面
+float gCntZ;
 void shade(vec3 ro, vec3 rd, Bub b, float pxAng, float texAng, vec3 amb, inout vec3 col, inout vec3 tr, inout vec3 bgDir, inout vec3 bgPos, inout float bgT){
   vec3 o = ro - b.c, q0, q1; float t0, t1;
   if (!hitShape(o, rd, b, 1.0, q0, t0)) return;
@@ -394,7 +407,12 @@ void shade(vec3 ro, vec3 rd, Bub b, float pxAng, float texAng, vec3 amb, inout v
     dOut = dot(r, r) < 0.5 ? dIn : r;                          // 全反射時就沿原方向
     pOut = q1;
   } else tr *= T0;
-  if (t0 < bgT) { bgT = t0; bgDir = normalize(dOut); bgPos = b.c + pOut; }   // 最前面那顆決定背景從哪裡看過去
+  if (t0 < bgT) { bgT = t0; bgDir = normalize(dOut); bgPos = b.c + pOut; gCntZ = max(b.c.z - 3.0 * b.r, uBgZ); }   // 最前面那顆決定背景從哪裡看過去
+}
+// 從 p 沿 d 走到深度 z 的平面，再投影回鏡頭 → 螢幕 uv
+vec2 seen(vec3 ro, vec3 p, vec3 d, float z){
+  vec3 rel = p + d * max((z - p.z) / min(d.z, -1e-3), 0.0) - ro;
+  return rel.xy / max(-rel.z, 1e-3) / uTan * 0.5 + 0.5;
 }
 void main(){
   vec2 uv = gl_FragCoord.xy / uRes;
@@ -409,15 +427,17 @@ void main(){
     shade(ro, rd, getB(i), pxAng, texAng, amb, col, tr, bgDir, bgPos, bgT);
   }
   // 出射光打到背景平面的那一點，投影回鏡頭 → 螢幕 uv；沒經過泡泡時就是原本的 uv
-  vec2 uvd = uv;
-  if (bgT < 1e8) {
-    float tb = (uBgZ - bgPos.z) / min(bgDir.z, -1e-3);
-    vec3 rel = bgPos + bgDir * max(tb, 0.0) - ro;
-    uvd = rel.xy / max(-rel.z, 1e-3) / uTan * 0.5 + 0.5;
-  }
+  vec2 uvd = uv, uvc = uv;                                   // uvd：相機背景，uvc：計數器
+  if (bgT < 1e8) { uvd = seen(ro, bgPos, bgDir, uBgZ); uvc = seen(ro, bgPos, bgDir, gCntZ); }
   vec2 gx = dFdx(uv), gy = dFdy(uv);                         // 取樣的模糊程度跟沒折射時一樣（泡泡邊緣不會糊掉）
-  vec3 bg = expandL(toLin((uBgCam > 0.5 ? textureGrad(uCam, uMap.xy + uvd * uMap.zw, gx * uMap.zw, gy * uMap.zw)
-                                        : textureGrad(uBg, uvd, gx, gy)).rgb));
+  vec3 bgs = (uBgCam > 0.5 ? textureGrad(uCam, uMap.xy + uvd * uMap.zw, gx * uMap.zw, gy * uMap.zw)
+                           : textureGrad(uBg, uvd, gx, gy)).rgb;
+  // 計數器：在泡泡後面，隔著泡泡看就會折射。在 sRGB 混色（跟設計稿一樣），貼圖是預乘 alpha
+  if (uCntR.z > 0.0) {
+    vec2 cu = (uvc - uCntR.xy) / uCntR.zw;
+    if (all(greaterThan(cu, vec2(0.0))) && all(lessThan(cu, vec2(1.0)))) { vec4 c = textureLod(uCnt, cu, 0.0); bgs = bgs * (1.0 - c.a) + c.rgb; }
+  }
+  vec3 bg = expandL(toLin(bgs));
   vec3 x = toSrgb(compressL(bg * tr + col));
   float nz = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233)) + uTime * 7.0) * 43758.5453);
   o = vec4(x + (nz - 0.5) / 255.0, 1.0);
@@ -472,7 +492,7 @@ function program(vs, fs, names) {
 let PM, PMI, PI;
 try {
   PM = program(VS_FULL, FS_MAIN, ['uKnee', 'uWhite', 'uRes', 'uTan', 'uCamPx', 'uCamTan', 'uCamZ', 'uMirror', 'uMaxLod', 'uTime', 'uThick', 'uFlow',
-    'uCenter', 'uEdge', 'uBehind', 'uVivid', 'uLight', 'uIor', 'uBgZ', 'uBg', 'uCam', 'uBub', 'uN', 'uLambda', 'uW', 'uMap', 'uBgCam']);
+    'uCenter', 'uEdge', 'uBehind', 'uVivid', 'uLight', 'uIor', 'uBgZ', 'uBg', 'uCam', 'uBub', 'uN', 'uLambda', 'uW', 'uMap', 'uBgCam', 'uCnt', 'uCntR']);
   PI = program(VS_INK, FS_INK, ['uRes', 'uPt']);
   PMI = program(VS_MIST, FS_MIST, ['uKnee', 'uWhite', 'uRes', 'uTan', 'uCamZ', 'uMaxLod', 'uCam', 'uLight']);
 } catch (e) { console.error(e); fatal('Shader error: ' + e.message); }
@@ -518,6 +538,14 @@ gl.generateMipmap(gl.TEXTURE_2D);
 const bgTex = gl.createTexture();
 gl.bindTexture(gl.TEXTURE_2D, bgTex);
 gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255]));
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+// 計數器（畫在泡泡後面）
+const cntTex = gl.createTexture();
+gl.bindTexture(gl.TEXTURE_2D, cntTex);
+gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
 gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
 gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
 gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -719,7 +747,7 @@ function demoBreath(t) { const u = t % 12; return u < 3.5 ? 0.25 : u < 4.6 ? 0 :
    吹嘴上正在長大的那顆推不動（被吹嘴固定住），其他泡泡被它往上、左、右擠出畫面。 */
 const bubbles = [], drops = [];
 let growers = [];
-const S = {t: 0, t0: 0, breath: 0, prev: 0, ds: 0, gap: 1, turb: 0.12, sMode: 0, softUsed: false, spawnAcc: 0};
+const S = {t: 0, t0: 0, breath: 0, prev: 0, ds: 0, gap: 1, turb: 0.12, sMode: 0, softUsed: false, spawnAcc: 0, count: 0};   // count：到目前為止總共出現過幾顆
 const MODES = ['a2', 'b2', 'a3', 'a4'];
 // Lamb (1932)：兩種流體間的球形界面，第 l 個模態 ω² = σ'(l−1)l(l+1)(l+2) / (R³(ρi(l+1) + ρo l))
 // 肥皂泡內外都是空氣、膜有兩個表面 → ω_l ∝ √((l−1)l(l+1)(l+2)/(2l+1)) · R^(−3/2)  → 1 : 1.89 : 2.89
@@ -748,7 +776,7 @@ function spawn() {
   const [hx, hy] = half(Z0);
   const b = makeBubble(lerp(-0.3, 0.3, rand()) * hx, -hy, 'grow');
   b.x0 = b.x;
-  bubbles.push(b);
+  bubbles.push(b); S.count++;
   return b;
 }
 function springs(b, tgt, kick, dt, zeta) {
@@ -1002,9 +1030,34 @@ addEventListener('touchstart', e => { if (e.touches.length === 3) togglePanel();
 /* ================================== 介面 ================================== */
 const hintEl = $('hint'); let hintTimer = 0;
 function setHint(t, ms) { clearTimeout(hintTimer); hintEl.textContent = t; hintEl.style.opacity = 1; if (ms) hintTimer = setTimeout(() => { hintEl.style.opacity = 0; }, ms); }
+// 計數器：數字、畫面大小或字體有變才重畫貼圖。貼圖的 texel 對齊螢幕像素 → 沒有泡泡時跟一般文字一樣銳利
+const countEl = $('count'), countCv = document.createElement('canvas'), countR = [0, 0, 0, 0];
+let countKey = '';
+function drawCount() {
+  if (!entered) return;
+  const W = canvas.width, H = canvas.height, key = S.count + '|' + W + 'x' + H;
+  if (key === countKey) return;
+  countKey = key;
+  countEl.textContent = String(S.count).padStart(3, '0');
+  const r = countEl.getBoundingClientRect(), cs = getComputedStyle(countEl), k = W / (canvas.clientWidth || W);
+  const x = Math.round(r.left * k), y = Math.round(r.top * k), w = Math.round(r.width * k), h = Math.round(r.height * k), m = 1;   // m：四周留一圈透明
+  countCv.width = w + 2 * m; countCv.height = h + 2 * m;
+  const g = countCv.getContext('2d');
+  g.fillStyle = cs.backgroundColor;
+  g.beginPath(); if (g.roundRect) g.roundRect(m, m, w, h, parseFloat(cs.borderTopLeftRadius) * k); else g.rect(m, m, w, h); g.fill();   // iOS 15 沒有 roundRect
+  g.fillStyle = cs.color; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+  g.font = `${cs.fontWeight} ${parseFloat(cs.fontSize) * k}px ${cs.fontFamily}`;
+  g.fillText(countEl.textContent, m + w / 2, m + 21 * k);      // 基線在框頂下方 21px（Figma）
+  gl.bindTexture(gl.TEXTURE_2D, cntTex);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, countCv);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+  countR[0] = (x - m) / W; countR[1] = 1 - (y + h + m) / H; countR[2] = countCv.width / W; countR[3] = countCv.height / H;
+}
+document.fonts?.addEventListener?.('loadingdone', () => { countKey = ''; });   // 字體比較晚到：重畫
 let entered = false, started = false;
 function enter() {
-  entered = true; S.t0 = S.t; $('splash').hidden = true;
+  entered = true; S.t0 = S.t; $('splash').hidden = true; countEl.hidden = false;
   for (const b of bubbles) if (b.state === 'float' && !b.pop) b.state = 'out';
   if (!mic) setHint(matchMedia('(pointer: fine)').matches ? 'No microphone — hold 1 / 2 / 3 to blow' : 'No microphone — press and hold to blow,\ndrag up to blow harder', 6000);
 }
@@ -1205,6 +1258,7 @@ function frame(now) {
   lastT = now;
   if (mic) readMic(dt);
   if (!window.__frozen) step(dt);
+  drawCount();
   uploadSource();
 
   // 泡泡資料
@@ -1247,6 +1301,8 @@ function frame(now) {
   gl.uniform1f(u.uBgZ, srcW ? VIEW.camZ - CFG.depth.v * (VIEW.camZ - Z0) : Z0 - 3 * (sb ? sb.r : 0.3));
   gl.uniform1i(u.uN, n);
   gl.uniform4fv(u.uMap, VIEW.map); gl.uniform1f(u.uBgCam, srcW ? 1 : 0);
+  gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, cntTex);
+  gl.uniform1i(u.uCnt, 3); gl.uniform4fv(u.uCntR, countR);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 
   const nd = Math.min(drops.length, MAXP);
